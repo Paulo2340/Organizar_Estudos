@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rotina de Estudos</title>
+    <link rel="icon" href="build/icon.png" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topo">
+      <div class="marca"><img src="build/icon.png" alt="" /> <span>Rotina de Estudos</span> <a href="#cronogramas" class="nome-cronograma" id="nome-cronograma" title="Trocar de cronograma" hidden></a></div>
+      <nav class="abas" id="abas"></nav>
+      <a href="#pomodoro" class="mini-timer" id="mini-timer" hidden></a>
+    </header>
+    <main id="conteudo" class="conteudo"></main>
+    <dialog id="dialogo"></dialog>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

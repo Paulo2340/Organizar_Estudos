@@ -1,0 +1,61 @@
+{
+  "name": "rotina-de-estudos",
+  "productName": "Rotina de Estudos",
+  "version": "1.6.3",
+  "description": "Organizador de estudos semanais: cronograma por pesos + timer Pomodoro.",
+  "author": "Rotina de Estudos",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "node server.js",
+    "test": "node --test \"tests/**/*.test.js\"",
+    "icone": "node scripts/gerar-icone.js",
+    "dist": "electron-builder --win",
+    "dist:dir": "electron-builder --win --dir"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "br.rotinaestudos.app",
+    "productName": "Rotina de Estudos",
+    "copyright": "Rotina de Estudos",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "src/**",
+      "build/icon.png",
+      "index.html",
+      "styles.css",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Rotina de Estudos",
+      "artifactName": "Rotina-de-Estudos-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Rotina-de-Estudos-Portatil-${version}.${ext}"
+    }
+  }
+}

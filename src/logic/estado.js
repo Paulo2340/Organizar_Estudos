@@ -16,7 +16,7 @@ export function configPadrao() {
 }
 
 export function prefsPadrao() {
-  return { nome: '', mostrarProgressoDia: true, mostrarProgressoSemanal: true, abrirEmHoje: true };
+  return { nome: '', mostrarProgressoDia: true, mostrarProgressoSemanal: true, abrirEmHoje: true, sugerirProxima: true };
 }
 
 export function estadoInicial() {
@@ -123,6 +123,7 @@ export function normalizarPrefs(p) {
     mostrarProgressoDia: p.mostrarProgressoDia !== false,
     mostrarProgressoSemanal: p.mostrarProgressoSemanal !== false,
     abrirEmHoje: p.abrirEmHoje !== false,
+    sugerirProxima: p.sugerirProxima !== false,
   };
 }
 

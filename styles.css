@@ -907,3 +907,19 @@ input.interruptor:focus-visible { outline: 2px solid var(--acento-2); outline-of
   text-align: left; font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
   color: var(--sutil); padding-top: 0.8rem; border-bottom: 1px solid var(--borda); background: transparent;
 }
+
+/* Próxima matéria sorteada (card Plano de hoje) */
+.proxima-materia {
+  display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+  margin: 0 0 0.9rem; padding: 0.6rem 0.8rem; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--cor, var(--acento)) 40%, transparent);
+  border-left: 4px solid var(--cor, var(--acento));
+  background: color-mix(in srgb, var(--cor, var(--acento)) 10%, var(--superficie));
+}
+.proxima-texto { flex: 1; min-width: 10rem; display: grid; gap: 0.1rem; }
+.proxima-texto small { display: flex; align-items: center; gap: 0.3rem; color: var(--sutil); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.proxima-texto strong { font-size: 1.05rem; }
+.proxima-acoes { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.proxima-acoes .btn { display: inline-flex; align-items: center; gap: 0.3rem; }
+.proxima-materia.concluida { --cor: var(--sucesso); color: var(--sutil); font-size: 0.9rem; }
+.proxima-materia.concluida > svg { color: var(--sucesso); }

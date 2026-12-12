@@ -17,6 +17,8 @@ export const CIRC_ANEL = 2 * Math.PI * RAIO_ANEL;
 
 // Dia que está sendo visto no "Plano do dia" (navegação temporária pela semana). null = hoje.
 let visto = null; // { semana, idx }
+// Matéria sorteada como "próxima a estudar" para cada dia visto (fica fixa até concluir ou sortear outra).
+const sorteadas = new Map(); // data 'YYYY-MM-DD' -> disciplinaId
 
 export function renderHoje(raiz) {
   const e = store.estado;
@@ -161,12 +163,58 @@ function cardPlanoHoje(e, itens, estudadoHoje, pc, vIdx, vData, hojeIdx, avisosD
               .join('')}</ul></div>`
           : ''
       }
+      ${e.prefs?.sugerirProxima !== false && e.cronograma ? cardProxima(e, itens, estudadoHoje, vData) : ''}
       ${corpo}
       <footer class="card-rodape">
         <a class="btn" href="#disciplinas">${icone('mais', { tamanho: 18 })} Adicionar disciplina</a>
         <a class="link-seta" href="#semana" data-acao="ver-semana">${icone('lista', { tamanho: 18 })} Ver semana completa ${icone('seta', { tamanho: 18 })}</a>
       </footer>
     </section>`;
+}
+
+// ---------- próxima matéria (sorteio) ----------
+/** Matérias do dia ainda não concluídas (pela marcação manual ou pelo tempo estudado). */
+function pendentesDoDia(e, itens, estudadoHoje, vData) {
+  return itens.filter((x) => {
+    const manual = e.conclusoes?.[vData]?.[x.id];
+    if (typeof manual === 'boolean') return !manual;
+    return x.topicos || (estudadoHoje.get(x.id) || 0) < x.minutos;
+  });
+}
+
+/** Sorteia uma pendente, evitando repetir a atual quando houver outra opção. */
+function sortearProxima(pendentes, atual = null) {
+  const opcoes = pendentes.length > 1 ? pendentes.filter((x) => x.id !== atual) : pendentes;
+  return opcoes.length ? opcoes[Math.floor(Math.random() * opcoes.length)].id : null;
+}
+
+function cardProxima(e, itens, estudadoHoje, vData) {
+  const pendentes = pendentesDoDia(e, itens, estudadoHoje, vData);
+  if (!pendentes.length) {
+    sorteadas.delete(vData);
+    return itens.length
+      ? `<div class="proxima-materia concluida">${icone('checkCirculo', { tamanho: 20 })}<span>Todas as matérias do dia concluídas. Bom trabalho!</span></div>`
+      : '';
+  }
+  let id = sorteadas.get(vData);
+  if (!pendentes.some((x) => x.id === id)) {
+    id = sortearProxima(pendentes);
+    sorteadas.set(vData, id);
+  }
+  const d = disciplinaPorId(id);
+  if (!d) return '';
+  return `
+    <div class="proxima-materia" style="--cor:${esc(d.cor || 'var(--acento)')}">
+      ${avatar(d, { tamanho: 36 })}
+      <div class="proxima-texto">
+        <small>${icone('dado', { tamanho: 14 })} Próxima matéria a estudar</small>
+        <strong>${esc(d.nome)}</strong>
+      </div>
+      <div class="proxima-acoes">
+        <button class="btn primario pequeno" data-estudar="${esc(d.id)}" title="Começar um foco nesta matéria">${icone('play', { tamanho: 14 })} Seguir</button>
+        <button class="btn pequeno" data-acao="sortear-proxima" ${pendentes.length > 1 ? '' : 'disabled'} title="${pendentes.length > 1 ? 'Sortear outra matéria pendente' : 'Só resta esta matéria pendente'}">${icone('trocar', { tamanho: 14 })} Sortear outra</button>
+      </div>
+    </div>`;
 }
 
 function itemPlano(d, item, estudado, horario, pc, manual) {
@@ -459,6 +507,11 @@ function ligarEventos(raiz, { e, plano, saldo, hojeIdx, semana, vIdx, vData, hoj
       }
     }),
   );
+  raiz.querySelector('[data-acao="sortear-proxima"]')?.addEventListener('click', () => {
+    const pendentes = pendentesDoDia(e, plano.dias[vIdx], minutosPorDisciplinaNaData(e.sessoes, vData), vData);
+    sorteadas.set(vData, sortearProxima(pendentes, sorteadas.get(vData)));
+    renderHoje(raiz);
+  });
   raiz.querySelectorAll('[data-concluir]').forEach((b) =>
     b.addEventListener('click', () => {
       const id = b.dataset.concluir;

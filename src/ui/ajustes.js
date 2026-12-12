@@ -125,7 +125,8 @@ function corpo(s) {
           'Metas na aba Hoje',
           'Escolha quais indicadores de progresso aparecem no painel.',
           interruptor('prefs.mostrarProgressoDia', p.mostrarProgressoDia, 'Mostrar progresso do dia', 'Porcentagem no card “Plano de hoje”.') +
-            interruptor('prefs.mostrarProgressoSemanal', p.mostrarProgressoSemanal, 'Mostrar progresso semanal', 'Card com as horas estudadas na semana.'),
+            interruptor('prefs.mostrarProgressoSemanal', p.mostrarProgressoSemanal, 'Mostrar progresso semanal', 'Card com as horas estudadas na semana.') +
+            interruptor('prefs.sugerirProxima', p.sugerirProxima, 'Sugerir a próxima matéria', 'Sorteia uma matéria pendente do dia para você não estudar sempre na mesma ordem.'),
         ),
         bloco(
           'calendario',

@@ -1,5 +1,7 @@
 // Aba "Disciplinas": resumo, busca/ordenação, grade ou lista de cartões e painel de cadastro/edição.
 import { store, gerarCronograma, disciplinaPorId, planoAtual } from './store.js';
+import { pintar, ao, comTransicao } from './pintar.js';
+import { topoPagina, numeros, vazio, alerta } from './componentes.js';
 import { esc, textoComLinks, confirmar, pedirTexto, toast } from './dom.js';
 import { icone, ICONES_DISCIPLINA } from './icones.js';
 import { avatar, prepararImagem } from './avatar.js';
@@ -17,6 +19,7 @@ let busca = '';
 let ordem = 'cadastro';
 let modo = lerModo();
 let rotulo = { icone: null, imagem: null }; // ícone/imagem escolhidos no formulário (ainda não salvos)
+let versaoForm = 0; // muda quando o formulário deve ser recriado do zero
 
 function lerModo() {
   try {
@@ -28,71 +31,57 @@ function lerModo() {
 
 export function renderDisciplinas(raiz) {
   const e = store.estado;
-  const editando = editandoId ? disciplinaPorId(editandoId) : null;
-  if (editandoId && !editando) editandoId = null;
+  if (editandoId && !disciplinaPorId(editandoId)) editandoId = null;
   const plano = planoAtual();
   const cargaTotal = plano.dias.flat().reduce((s, x) => s + x.minutos, 0);
   const ativas = e.disciplinas.filter((d) => d.ativa).length;
+  const pausadas = e.disciplinas.length - ativas;
   const diasAtivos = diasDisponiveis(e.config).length;
 
-  raiz.innerHTML = `
-    <section class="cabecalho-pagina">
-      <div class="saudacao-icone">${icone('camadas', { tamanho: 30 })}</div>
-      <div class="titulos">
-        <h1>Minhas disciplinas</h1>
-        <p>Organize suas matérias e planeje seus estudos.</p>
-      </div>
-      <button class="btn primario grande" data-acao="nova">${icone('mais', { tamanho: 20 })} Nova disciplina</button>
-    </section>
-
+  pintar(
+    raiz,
+    `${topoPagina('Disciplinas', 'O que você estuda, com que peso e em quantos dias.', `<button class="btn primario" data-acao="nova">${icone('mais', { tamanho: 18 })} Nova disciplina</button>`)}
     <div class="layout-disciplinas">
-      <div class="coluna-principal">
-        <section class="estatisticas-disc">
-          ${estatistica('camadas', 'Total de disciplinas', e.disciplinas.length, e.disciplinas.length - ativas ? `${ativas} ativas · ${e.disciplinas.length - ativas} pausadas` : '')}
-          ${estatistica('calendario', 'Carga semanal planejada', formatarMinutos(cargaTotal), '')}
-          ${estatistica('raio', 'Dias ativos', `${diasAtivos} ${diasAtivos === 1 ? 'dia' : 'dias'}`, `<a href="#ajustes">ajustar horas</a>`)}
-        </section>
-
-        <h2 class="titulo-secao">Disciplinas cadastradas</h2>
-        <div class="barra-ferramentas">
+      <div>
+        ${numeros([
+          [ativas, ativas === 1 ? 'Disciplina ativa' : 'Disciplinas ativas', pausadas ? `${pausadas} ${pausadas === 1 ? 'pausada' : 'pausadas'}` : ''],
+          [formatarMinutos(cargaTotal), 'Planejadas na semana'],
+          [diasAtivos, diasAtivos === 1 ? 'Dia de estudo' : 'Dias de estudo', '<a href="#ajustes">Ajustar horas</a>'],
+        ])}
+        <div class="ferramentas">
           <label class="campo-busca">${icone('lupa', { tamanho: 18 })}
             <input type="search" id="busca-disc" placeholder="Buscar disciplina" value="${esc(busca)}" aria-label="Buscar disciplina" />
           </label>
-          <label class="campo-select">
-            <select id="ordem-disc" aria-label="Ordenar por">
-              ${[
-                ['cadastro', 'Ordenar por: cadastro'],
-                ['nome', 'Ordenar por: nome'],
-                ['peso', 'Ordenar por: peso'],
-                ['carga', 'Ordenar por: carga semanal'],
-                ['dias', 'Ordenar por: dias/semana'],
-              ]
-                .map(([v, r]) => `<option value="${v}" ${v === ordem ? 'selected' : ''}>${r}</option>`)
-                .join('')}
-            </select>
-          </label>
-          <div class="alternador" role="group" aria-label="Modo de exibição">
+          <select id="ordem-disc" aria-label="Ordenar por">
+            ${[
+              ['cadastro', 'Ordem de cadastro'],
+              ['nome', 'Ordenar por nome'],
+              ['peso', 'Ordenar por peso'],
+              ['carga', 'Ordenar por carga semanal'],
+              ['dias', 'Ordenar por dias na semana'],
+            ]
+              .map(([v, r]) => `<option value="${v}" ${v === ordem ? 'selected' : ''}>${r}</option>`)
+              .join('')}
+          </select>
+          <div class="segmentos" role="group" aria-label="Modo de exibição">
             <button class="${modo === 'grade' ? 'ativo' : ''}" data-modo="grade" aria-pressed="${modo === 'grade'}">${icone('grade', { tamanho: 18 })} Grade</button>
             <button class="${modo === 'lista' ? 'ativo' : ''}" data-modo="lista" aria-pressed="${modo === 'lista'}">${icone('lista', { tamanho: 18 })} Lista</button>
           </div>
         </div>
-        <div id="lista-disc"></div>
+        ${lista(e, plano)}
       </div>
-
-      ${painelFormulario(e, editando)}
-    </div>`;
-
-  renderLista(raiz, plano);
-  ligarEventos(raiz, plano);
+      ${painelFormulario(e, editandoId ? disciplinaPorId(editandoId) : null)}
+    </div>`,
+  );
+  const form = raiz.querySelector('#form-disc');
+  if (form !== formPronto) {
+    formPronto = form;
+    const v = disciplinaPorId(editandoId);
+    rotulo = { icone: v?.icone || null, imagem: v?.imagem || null };
+    atualizarModo(raiz);
+  }
 }
-
-function estatistica(ic, rotuloTxt, valor, extra) {
-  return `
-    <div class="card stat-disc">
-      <div class="card-icone">${icone(ic, { tamanho: 24 })}</div>
-      <div><span>${rotuloTxt}</span><strong>${valor}</strong>${extra ? `<small>${extra}</small>` : ''}</div>
-    </div>`;
-}
+let formPronto = null; // formulário que está na tela (para reconhecer quando foi recriado)
 
 // ---------- lista / grade ----------
 function disciplinasFiltradas(plano) {
@@ -112,84 +101,55 @@ function disciplinasFiltradas(plano) {
   return [...lista].sort(cmp);
 }
 
-function renderLista(raiz, plano = planoAtual()) {
-  const e = store.estado;
-  const alvo = raiz.querySelector('#lista-disc');
-  const lista = disciplinasFiltradas(plano);
-  if (!e.disciplinas.length) {
-    alvo.innerHTML = `<div class="card vazio-card">${icone('capelo', { tamanho: 36 })}<p>Nenhuma disciplina ainda. Use o painel ao lado para cadastrar a primeira.</p></div>`;
-    return;
-  }
-  if (!lista.length) {
-    alvo.innerHTML = `<div class="card vazio-card">${icone('lupa', { tamanho: 32 })}<p>Nenhuma disciplina encontrada para “${esc(busca)}”.</p></div>`;
-    return;
-  }
-  alvo.className = modo === 'grade' ? 'grade-disc' : 'lista-disc-linhas';
-  alvo.innerHTML = lista.map((d) => (modo === 'grade' ? cartao(d, plano) : linha(d, plano))).join('');
+function lista(e, plano) {
+  if (!e.disciplinas.length) return vazio('capelo', 'Nenhuma disciplina ainda. Preencha o formulário para cadastrar a primeira.');
+  const visiveis = disciplinasFiltradas(plano);
+  if (!visiveis.length) return vazio('lupa', `Nenhuma disciplina encontrada para “${esc(busca)}”.`);
+  return `<div class="discs ${modo}">${visiveis.map((d) => cartao(d, plano)).join('')}</div>`;
 }
 
-function diasNoCronograma(d, plano) {
-  return plano.dias.flatMap((dia, i) => (dia.some((x) => x.id === d.id) ? [i] : []));
+/** Os sete dias, com os do cronograma acesos. */
+function diasDaDisciplina(d, plano) {
+  const naSemana = plano.dias.map((dia) => dia.some((x) => x.id === d.id));
+  if (!d.ativa) return '<span class="selo">Pausada</span>';
+  if (!naSemana.includes(true)) return '<span class="selo">Fora do cronograma</span>';
+  return `<div class="dias-mini" role="img" aria-label="${NOMES_DIAS.filter((_, i) => naSemana[i]).join(', ')}">${naSemana
+    .map((tem, i) => {
+      const fixo = tem && d.dias_fixos.includes(i);
+      return `<span class="${tem ? 'tem' : ''} ${fixo ? 'fixo' : ''}" title="${NOMES_DIAS[i]}${fixo ? ' (dia fixo)' : ''}">${ABREV_DIAS[i]}</span>`;
+    })
+    .join('')}</div>`;
 }
 
-function chipsDias(d, plano) {
-  const dias = diasNoCronograma(d, plano);
-  if (!d.ativa) return '<span class="chip-dia apagado">Pausada</span>';
-  if (!dias.length) return '<span class="chip-dia apagado">Fora do cronograma</span>';
-  return dias
-    .map((i) => `<span class="chip-dia ${d.dias_fixos.includes(i) ? 'fixo' : ''}" title="${NOMES_DIAS[i]}${d.dias_fixos.includes(i) ? ' (dia fixo)' : ''}">${ABREV_DIAS[i]}</span>`)
-    .join('');
-}
-
-function menuMais(d) {
-  return `
-    <details class="menu-mais">
-      <summary class="btn-icone" aria-label="Mais ações de ${esc(d.nome)}">${icone('reticencias', { tamanho: 18 })}</summary>
-      <div class="menu-mais-lista">
-        ${d.ativa ? `<button data-estudar="${esc(d.id)}">${icone('play', { tamanho: 16 })} Estudar agora</button>` : ''}
-        <button data-info="${esc(d.id)}">${icone('lapis', { tamanho: 16 })} Editar informações</button>
-        <button data-alternar="${esc(d.id)}">${icone(d.ativa ? 'pausa' : 'play', { tamanho: 16 })} ${d.ativa ? 'Pausar' : 'Reativar'}</button>
-      </div>
-    </details>`;
-}
-
+/** Mesmo HTML para grade e lista: quem muda o arranjo é o CSS (.discs.grade / .discs.lista). */
 function cartao(d, plano) {
   const carga = minutosPlanejadosSemana(plano, d.id);
+  const id = esc(d.id);
+  const nome = esc(d.nome);
+  const cota = cotaPorEstudo(d);
+  const detalhes = [`Peso ${esc(String(d.peso).replace('.', ','))}`, `${d.dias_por_semana}x por semana`, d.maximoMin ? `até ${formatarMinutos(d.maximoMin)} por dia` : ''];
   return `
-    <article class="card cartao-disc ${d.ativa ? '' : 'pausada'} ${d.id === editandoId ? 'editando' : ''}" style="--cor:${esc(d.cor || 'var(--acento)')}">
-      <div class="cartao-topo">
-        ${avatar(d, { tamanho: 62 })}
-        <div class="cartao-titulos">
-          <h3>${esc(d.nome)}</h3>
-          <p>Peso ${esc(String(d.peso).replace('.', ','))} <span class="sep">•</span> ${d.dias_por_semana}x/semana${d.maximoMin ? ` <span class="sep">•</span> máx. ${formatarMinutos(d.maximoMin)}/dia` : ''}</p>
-          ${cotaPorEstudo(d) ? `<p class="cota-disc">${icone('livro', { tamanho: 14 })} ${esc(textoCota(d))} <span class="sutil">(${formatarQtd(d.meta.quantidade)} em ${formatarQtd(d.meta.meses)} ${d.meta.meses === 1 ? 'mês' : 'meses'})</span></p>` : ''}
-          <div class="chips-dias">${chipsDias(d, plano)}</div>
-        </div>
-        ${menuMais(d)}
+    <article class="card disc ${d.ativa ? '' : 'pausada'} ${d.id === editandoId ? 'editando' : ''}" data-chave="disc-${id}" style="--cor:${esc(d.cor || 'var(--acento)')};view-transition-name:disc-${String(d.id).replace(/\W/g, '_')}">
+      ${avatar(d, { tamanho: 48 })}
+      <div class="disc-nome">
+        <h3>${nome}</h3>
+        <p>${detalhes.filter(Boolean).join(', ')}</p>
+        ${cota ? `<p title="${formatarQtd(d.meta.quantidade)} em ${formatarQtd(d.meta.meses)} ${d.meta.meses === 1 ? 'mês' : 'meses'}">${esc(textoCota(d))}</p>` : ''}
       </div>
-      ${d.informacoes ? `<div class="info cartao-info">${textoComLinks(d.informacoes)}</div>` : ''}
-      <footer class="cartao-rodape">
-        <span class="carga">${icone('calendario', { tamanho: 18 })} ${d.modo === 'topicos' ? 'Fora das horas do dia' : carga ? `${formatarMinutos(carga)} planejadas` : 'Sem horas planejadas'}</span>
-        <div class="acoes-linha">
-          <button class="btn pequeno" data-editar="${esc(d.id)}">${icone('lapis', { tamanho: 16 })} Editar</button>
-          <button class="btn pequeno perigo-contorno" data-remover="${esc(d.id)}">${icone('lixeira', { tamanho: 16 })} Excluir</button>
-        </div>
-      </footer>
-    </article>`;
-}
-
-function linha(d, plano) {
-  const carga = minutosPlanejadosSemana(plano, d.id);
-  return `
-    <article class="card linha-disc ${d.ativa ? '' : 'pausada'} ${d.id === editandoId ? 'editando' : ''}" style="--cor:${esc(d.cor || 'var(--acento)')}">
-      ${avatar(d, { tamanho: 42 })}
-      <div class="linha-nome"><strong>${esc(d.nome)}</strong><small>Peso ${esc(String(d.peso).replace('.', ','))} • ${d.dias_por_semana}x/semana${d.maximoMin ? ` • máx. ${formatarMinutos(d.maximoMin)}/dia` : ''}${cotaPorEstudo(d) ? ` • ${esc(textoCota(d))}` : ''}</small></div>
-      <div class="chips-dias">${chipsDias(d, plano)}</div>
-      <span class="carga">${icone('calendario', { tamanho: 16 })} ${formatarMinutos(carga)}</span>
-      <div class="acoes-linha">
-        <button class="btn-icone" data-editar="${esc(d.id)}" title="Editar" aria-label="Editar ${esc(d.nome)}">${icone('lapis', { tamanho: 16 })}</button>
-        <button class="btn-icone perigo" data-remover="${esc(d.id)}" title="Excluir" aria-label="Excluir ${esc(d.nome)}">${icone('lixeira', { tamanho: 16 })}</button>
-        ${menuMais(d)}
+      ${diasDaDisciplina(d, plano)}
+      ${d.informacoes ? `<div class="disc-info">${textoComLinks(d.informacoes)}</div>` : ''}
+      <span class="disc-carga">${d.modo === 'topicos' ? 'Fora das horas do dia' : carga ? `<b>${formatarMinutos(carga)}</b> na semana` : 'Sem horas planejadas'}</span>
+      <div class="disc-acoes">
+        <button class="btn-icone" data-editar="${id}" title="Editar" aria-label="Editar ${nome}">${icone('lapis', { tamanho: 18 })}</button>
+        <button class="btn-icone perigo" data-remover="${id}" title="Excluir" aria-label="Excluir ${nome}">${icone('lixeira', { tamanho: 18 })}</button>
+        <details class="menu">
+          <summary class="btn-icone" title="Mais ações" aria-label="Mais ações de ${nome}">${icone('reticencias', { tamanho: 18 })}</summary>
+          <div>
+            ${d.ativa ? `<button data-estudar="${id}">${icone('play', { tamanho: 16 })} Estudar agora</button>` : ''}
+            <button data-info="${id}">${icone('lapis', { tamanho: 16 })} Editar informações</button>
+            <button data-alternar="${id}">${icone(d.ativa ? 'pausa' : 'play', { tamanho: 16 })} ${d.ativa ? 'Pausar' : 'Reativar'}</button>
+          </div>
+        </details>
       </div>
     </article>`;
 }
@@ -198,18 +158,18 @@ function linha(d, plano) {
 function painelFormulario(e, editando) {
   const corSugerida = CORES[e.disciplinas.length % CORES.length];
   const v = editando || { nome: '', peso: 1, dias_por_semana: 3, dias_fixos: [], informacoes: '', cor: corSugerida, ativa: true };
-  rotulo = { icone: v.icone || null, imagem: v.imagem || null };
+  const icAtual = v.icone || 'livro';
   const corAtual = v.cor || corSugerida;
   const corEhPadrao = CORES.includes(corAtual);
-  const previa = { ...v, cor: corAtual, icone: rotulo.icone, imagem: rotulo.imagem };
+  const previa = { ...v, cor: corAtual };
   const modoDisc = v.modo === 'topicos' ? 'topicos' : 'horas';
   const meta = v.meta || {};
 
   return `
-    <aside class="card painel-form" id="painel-form" aria-label="${editando ? 'Editar disciplina' : 'Nova disciplina'}">
-      <header class="painel-form-topo">
+    <aside class="card painel-form" data-chave="form-${esc(editandoId ?? 'nova')}-${versaoForm}" data-fixo aria-label="${editando ? 'Editar disciplina' : 'Nova disciplina'}">
+      <header class="topo-card">
         <h2>${editando ? 'Editar disciplina' : 'Nova disciplina'}</h2>
-        <button class="btn-icone sem-borda" data-acao="fechar-form" title="${editando ? 'Cancelar edição' : 'Limpar formulário'}" aria-label="Fechar">${icone('fechar', { tamanho: 20 })}</button>
+        <button class="btn-icone" data-acao="fechar-form" title="${editando ? 'Cancelar edição' : 'Limpar formulário'}" aria-label="Fechar">${icone('fechar', { tamanho: 20 })}</button>
       </header>
       <form id="form-disc" novalidate>
         <label class="campo">Nome
@@ -251,7 +211,7 @@ function painelFormulario(e, editando) {
             <input name="meses" value="${esc(meta.meses != null ? String(meta.meses).replace('.', ',') : '')}" inputmode="decimal" placeholder="Ex.: 5" />
             <small class="erro" data-erro="meses"></small>
           </label>
-          <div class="alerta info-cota" id="previa-cota" aria-live="polite"></div>
+          <div class="alerta info" id="previa-cota" aria-live="polite"></div>
         </div>
 
         <label class="campo">Tempo máximo por dia
@@ -280,25 +240,25 @@ function painelFormulario(e, editando) {
         <fieldset class="campo">
           <legend>Ícone ou imagem do rótulo</legend>
           <div class="rotulo-escolha">
-            <div id="previa-rotulo">${avatar(previa, { tamanho: 62 })}</div>
+            <div id="previa-rotulo">${avatar(previa, { tamanho: 56 })}</div>
             <div class="rotulo-botoes">
               <label class="btn pequeno">${icone('imagem', { tamanho: 16 })} Enviar imagem
                 <input type="file" accept="image/*" id="arquivo-rotulo" hidden />
               </label>
-              <button type="button" class="btn pequeno" data-acao="remover-imagem" ${rotulo.imagem ? '' : 'hidden'}>${icone('fechar', { tamanho: 16 })} Remover imagem</button>
+              <button type="button" class="btn pequeno" data-acao="remover-imagem" ${v.imagem ? '' : 'hidden'}>${icone('fechar', { tamanho: 16 })} Remover imagem</button>
               <small class="sutil">A imagem é recortada em quadrado e reduzida.</small>
             </div>
           </div>
           <div class="icones-escolha" role="radiogroup" aria-label="Ícone">
             ${ICONES_DISCIPLINA.map(
-              (n) => `<label title="${n}"><input type="radio" name="icone" value="${n}" ${(rotulo.icone || 'livro') === n ? 'checked' : ''} /><span>${icone(n, { tamanho: 20 })}</span></label>`,
+              (n) => `<label title="${n}"><input type="radio" name="icone" value="${n}" ${icAtual === n ? 'checked' : ''} /><span>${icone(n, { tamanho: 20 })}</span></label>`,
             ).join('')}
           </div>
           <small class="erro" data-erro="imagem"></small>
         </fieldset>
 
         <fieldset class="campo">
-          <legend>Dias fixos <span class="sutil">(opcional — ex.: dia da aula)</span></legend>
+          <legend>Dias fixos <span class="sutil">(opcional, como o dia da aula)</span></legend>
           <div class="chips">
             ${ABREV_DIAS.map(
               (n, i) => `<label class="chip ${e.config.horasPorDia[i] <= 0 ? 'folga' : ''}" title="${NOMES_DIAS[i]}${e.config.horasPorDia[i] <= 0 ? ' (folga)' : ''}">
@@ -315,10 +275,10 @@ function painelFormulario(e, editando) {
 
         ${editando ? `<label class="check"><input type="checkbox" name="ativa" ${v.ativa ? 'checked' : ''} /> Disciplina ativa (desmarque para pausar)</label>` : ''}
 
-        <div class="avisos-form" id="avisos-form"></div>
+        <div id="avisos-form"></div>
         <div class="acoes">
-          <button type="button" class="btn grande" data-acao="fechar-form">Cancelar</button>
-          <button class="btn primario grande">${editando ? 'Salvar alterações' : 'Salvar disciplina'}</button>
+          <button type="button" class="btn" data-acao="fechar-form">Cancelar</button>
+          <button class="btn primario">${editando ? 'Salvar alterações' : 'Salvar disciplina'}</button>
         </div>
       </form>
     </aside>`;
@@ -328,7 +288,7 @@ function atualizarPrevia(raiz) {
   const form = raiz.querySelector('#form-disc');
   const cor = form.querySelector('input[name="cor"]:checked')?.value;
   const nome = form.querySelector('[name="nome"]').value;
-  raiz.querySelector('#previa-rotulo').innerHTML = avatar({ nome, cor, icone: rotulo.icone, imagem: rotulo.imagem }, { tamanho: 62 });
+  raiz.querySelector('#previa-rotulo').innerHTML = avatar({ nome, cor, icone: rotulo.icone, imagem: rotulo.imagem }, { tamanho: 56 });
   raiz.querySelector('[data-acao="remover-imagem"]').hidden = !rotulo.imagem;
 }
 
@@ -354,77 +314,104 @@ function atualizarModo(raiz) {
 }
 
 // ---------- eventos ----------
-function ligarEventos(raiz, plano) {
-  const form = raiz.querySelector('#form-disc');
-  const rerender = () => renderDisciplinas(raiz);
-  const focarForm = () => {
-    raiz.querySelector('#painel-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    form.querySelector('[name="nome"]').focus({ preventScroll: true });
+export function ligarDisciplinas(raiz) {
+  const redesenhar = () => renderDisciplinas(raiz);
+  /** Troca o que está no formulário (null = nova disciplina), descartando o que foi digitado. */
+  const abrirForm = (id, { focar = true } = {}) => {
+    editandoId = id;
+    versaoForm++;
+    redesenhar();
+    if (!focar) return;
+    raiz.querySelector('.painel-form').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    raiz.querySelector('#form-disc [name="nome"]').focus({ preventScroll: true });
+  };
+  // Se a disciplina aberta no formulário mudou por fora dele, recarrega os campos.
+  const recarregarForm = (id) => {
+    if (id === editandoId) versaoForm++;
   };
 
-  raiz.querySelector('[data-acao="nova"]').addEventListener('click', () => {
-    editandoId = null;
-    rerender();
-    focarForm();
-  });
-  raiz.querySelectorAll('[data-acao="fechar-form"]').forEach((b) =>
-    b.addEventListener('click', () => {
-      editandoId = null;
-      rerender();
-    }),
-  );
+  ao(raiz, 'click', '[data-acao="nova"]', () => abrirForm(null));
+  ao(raiz, 'click', '[data-acao="fechar-form"]', () => abrirForm(null, { focar: false }));
 
-  // busca / ordem / modo: só a lista é redesenhada (o foco na busca é mantido)
-  raiz.querySelector('#busca-disc').addEventListener('input', (ev) => {
-    busca = ev.target.value;
-    renderLista(raiz, plano);
-    ligarEventosLista(raiz);
+  ao(raiz, 'input', '#busca-disc', (campo) => {
+    busca = campo.value;
+    redesenhar();
   });
-  raiz.querySelector('#ordem-disc').addEventListener('change', (ev) => {
-    ordem = ev.target.value;
-    renderLista(raiz, plano);
-    ligarEventosLista(raiz);
+  ao(raiz, 'change', '#ordem-disc', (campo) => {
+    ordem = campo.value;
+    comTransicao(redesenhar);
   });
-  raiz.querySelectorAll('[data-modo]').forEach((b) =>
-    b.addEventListener('click', () => {
-      modo = b.dataset.modo;
-      try {
-        localStorage.setItem(CHAVE_MODO, modo);
-      } catch {
-        /* preferência é opcional */
-      }
-      rerender();
-    }),
-  );
+  ao(raiz, 'click', '[data-modo]', (b) => {
+    modo = b.dataset.modo;
+    try {
+      localStorage.setItem(CHAVE_MODO, modo);
+    } catch {
+      /* preferência é opcional */
+    }
+    comTransicao(redesenhar);
+  });
 
-  // formulário
-  form.addEventListener('submit', (ev) => {
+  // ---- lista ----
+  ao(raiz, 'click', '[data-editar]', (b) => abrirForm(b.dataset.editar));
+  ao(raiz, 'click', '[data-alternar]', async (b) => {
+    const id = b.dataset.alternar;
+    recarregarForm(id);
+    store.atualizar((s) => {
+      const d = s.disciplinas.find((x) => x.id === id);
+      d.ativa = !d.ativa;
+    });
+    await perguntarRegenerar();
+  });
+  ao(raiz, 'click', '[data-remover]', async (b) => {
+    const d = disciplinaPorId(b.dataset.remover);
+    const ok = await confirmar(`Excluir "${d.nome}"? O histórico de sessões dela é mantido.`, {
+      titulo: 'Excluir disciplina',
+      ok: 'Excluir',
+      perigo: true,
+    });
+    if (!ok) return;
+    if (editandoId === d.id) editandoId = null;
+    store.atualizar((s) => (s.disciplinas = s.disciplinas.filter((x) => x.id !== d.id)));
+    toast(`"${d.nome}" excluída.`);
+    await perguntarRegenerar();
+  });
+  ao(raiz, 'click', '[data-info]', async (b) => {
+    const d = disciplinaPorId(b.dataset.info);
+    const novo = await pedirTexto(`Informações de ${d.nome}`, d.informacoes, { ajuda: 'Livro, página atual, capítulo, links…' });
+    if (novo === null) return;
+    recarregarForm(d.id);
+    store.atualizar((s) => (s.disciplinas.find((x) => x.id === d.id).informacoes = novo));
+  });
+  ao(raiz, 'click', '[data-estudar]', async (b) => {
+    if (await C.iniciarFoco(b.dataset.estudar)) location.hash = '#pomodoro';
+  });
+  // Menus "…": um aberto por vez, e qualquer clique fora do botão fecha.
+  raiz.addEventListener('click', (ev) => {
+    const meu = ev.target.closest('.menu summary')?.parentElement;
+    raiz.querySelectorAll('.menu[open]').forEach((m) => m !== meu && (m.open = false));
+  });
+
+  // ---- formulário ----
+  ao(raiz, 'submit', '#form-disc', (form, ev) => {
     ev.preventDefault();
     salvarFormulario(form);
   });
-  form.querySelector('[name="nome"]').addEventListener('input', () => atualizarPrevia(raiz));
-  form.querySelectorAll('[name="modo"], [name="quantidade"], [name="meses"], [name="unidade"], [name="dias_por_semana"]').forEach((el) =>
-    el.addEventListener(el.tagName === 'SELECT' || el.type === 'radio' ? 'change' : 'input', () => atualizarModo(raiz)),
-  );
-  atualizarModo(raiz);
-  form.querySelectorAll('input[name="cor"]').forEach((r) => r.addEventListener('change', () => atualizarPrevia(raiz)));
-  const corOutra = form.querySelector('#cor-outra');
-  corOutra.addEventListener('input', () => {
-    const radio = form.querySelector('#cor-outra-radio');
-    radio.value = corOutra.value;
-    radio.checked = true;
-    atualizarPrevia(raiz);
-  });
-  form.querySelectorAll('input[name="icone"]').forEach((r) =>
-    r.addEventListener('change', () => {
-      rotulo.icone = r.value;
-      rotulo.imagem = null; // escolher um ícone substitui a imagem
+  ao(raiz, 'input', '#form-disc', (form, ev) => {
+    const el = ev.target;
+    if (el.id === 'cor-outra') {
+      const radio = form.querySelector('#cor-outra-radio');
+      radio.value = el.value;
+      radio.checked = true;
       atualizarPrevia(raiz);
-    }),
-  );
-  form.querySelector('#arquivo-rotulo').addEventListener('change', async (ev) => {
-    const arquivo = ev.target.files[0];
-    ev.target.value = '';
+    } else if (el.name === 'cor') atualizarPrevia(raiz);
+    else if (el.name === 'icone') {
+      rotulo = { icone: el.value, imagem: null }; // escolher um ícone substitui a imagem
+      atualizarPrevia(raiz);
+    } else if (['modo', 'quantidade', 'meses', 'unidade', 'dias_por_semana'].includes(el.name)) atualizarModo(raiz);
+  });
+  ao(raiz, 'change', '#arquivo-rotulo', async (campo) => {
+    const arquivo = campo.files[0];
+    campo.value = '';
     if (!arquivo) return;
     try {
       rotulo.imagem = await prepararImagem(arquivo);
@@ -433,67 +420,10 @@ function ligarEventos(raiz, plano) {
       toast(err.message || 'Não foi possível ler a imagem.', 'erro');
     }
   });
-  form.querySelector('[data-acao="remover-imagem"]').addEventListener('click', () => {
+  ao(raiz, 'click', '[data-acao="remover-imagem"]', () => {
     rotulo.imagem = null;
     atualizarPrevia(raiz);
   });
-
-  ligarEventosLista(raiz);
-}
-
-function ligarEventosLista(raiz) {
-  const lista = raiz.querySelector('#lista-disc');
-  lista.querySelectorAll('[data-editar]').forEach((b) =>
-    b.addEventListener('click', () => {
-      editandoId = b.dataset.editar;
-      renderDisciplinas(raiz);
-      raiz.querySelector('#painel-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      raiz.querySelector('#form-disc [name="nome"]').focus({ preventScroll: true });
-    }),
-  );
-  lista.querySelectorAll('[data-alternar]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      const id = b.dataset.alternar;
-      store.atualizar((s) => {
-        const d = s.disciplinas.find((x) => x.id === id);
-        d.ativa = !d.ativa;
-      });
-      await perguntarRegenerar();
-    }),
-  );
-  lista.querySelectorAll('[data-remover]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      const d = disciplinaPorId(b.dataset.remover);
-      const ok = await confirmar(`Excluir "${d.nome}"? O histórico de sessões dela é mantido.`, {
-        titulo: 'Excluir disciplina',
-        ok: 'Excluir',
-        perigo: true,
-      });
-      if (!ok) return;
-      if (editandoId === d.id) editandoId = null;
-      store.atualizar((s) => (s.disciplinas = s.disciplinas.filter((x) => x.id !== d.id)));
-      toast(`"${d.nome}" excluída.`);
-      await perguntarRegenerar();
-    }),
-  );
-  lista.querySelectorAll('[data-info]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      const d = disciplinaPorId(b.dataset.info);
-      const novo = await pedirTexto(`Informações — ${d.nome}`, d.informacoes, { ajuda: 'Livro, página atual, capítulo, links…' });
-      if (novo !== null) store.atualizar((s) => (s.disciplinas.find((x) => x.id === d.id).informacoes = novo));
-    }),
-  );
-  lista.querySelectorAll('[data-estudar]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      if (await C.iniciarFoco(b.dataset.estudar)) location.hash = '#pomodoro';
-    }),
-  );
-  // fecha outros menus "…" ao abrir um
-  lista.querySelectorAll('.menu-mais').forEach((m) =>
-    m.addEventListener('toggle', () => {
-      if (m.open) lista.querySelectorAll('.menu-mais[open]').forEach((o) => o !== m && (o.open = false));
-    }),
-  );
 }
 
 async function salvarFormulario(form) {
@@ -522,7 +452,7 @@ async function salvarFormulario(form) {
   form.querySelectorAll('[data-erro]').forEach((el) => (el.textContent = r.erros[el.dataset.erro] || ''));
   form.querySelectorAll('input, select').forEach((el) => el.classList.toggle('invalido', Boolean(r.erros[el.name])));
   form.querySelector('#avisos-form').innerHTML = r.avisos
-    .map((a) => `<div class="alerta">${icone('alerta', { tamanho: 16 })}<span>${esc(a)}</span></div>`)
+    .map((a) => alerta(esc(a)))
     .join('');
   if (!r.ok) {
     form.querySelector('.invalido')?.focus();
@@ -537,6 +467,7 @@ async function salvarFormulario(form) {
     atual.ativa !== r.valor.ativa;
 
   editandoId = null;
+  versaoForm++;
   store.atualizar((s) => {
     if (atual) Object.assign(s.disciplinas.find((x) => x.id === atual.id), r.valor);
     else s.disciplinas.push({ id: gerarId(), ...r.valor });

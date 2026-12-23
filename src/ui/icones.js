@@ -75,6 +75,12 @@ export const ICONES_DISCIPLINA = [
   'calculadora', 'globo', 'codigo', 'balanca', 'musica', 'capelo', 'grafico', 'lapis',
 ];
 
+// Cada desenho entra na página uma vez só; os usos apontam para ele com <use>.
+document.body.insertAdjacentHTML(
+  'afterbegin',
+  `<svg hidden>${Object.entries(P).map(([nome, d]) => `<symbol id="ic-${nome}" viewBox="0 0 24 24">${d}</symbol>`).join('')}</svg>`,
+);
+
 export function icone(nome, { tamanho = 20, classe = '' } = {}) {
-  return `<svg class="ic ${classe}" width="${tamanho}" height="${tamanho}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[nome] || ''}</svg>`;
+  return `<svg class="ic ${classe}" width="${tamanho}" height="${tamanho}" aria-hidden="true"><use href="#ic-${nome}"/></svg>`;
 }

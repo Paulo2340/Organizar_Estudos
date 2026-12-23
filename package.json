@@ -1,7 +1,7 @@
 {
   "name": "rotina-de-estudos",
   "productName": "Rotina de Estudos",
-  "version": "1.6.4",
+  "version": "2.0.0",
   "description": "Organizador de estudos semanais: cronograma por pesos + timer Pomodoro.",
   "author": "Rotina de Estudos",
   "private": true,
@@ -35,7 +35,7 @@
       "src/**",
       "build/icon.png",
       "index.html",
-      "styles.css",
+      "styles/**",
       "package.json"
     ],
     "win": {

@@ -13,8 +13,8 @@ Os executáveis gerados ficam em `dist/`:
 
 | Arquivo | Para quê |
 |---|---|
-| `Rotina-de-Estudos-Setup-1.0.0.exe` | **Instalador**: escolhe a pasta, cria atalhos na Área de Trabalho e no Menu Iniciar e aparece em "Adicionar ou remover programas". |
-| `Rotina-de-Estudos-Portatil-1.0.0.exe` | **Portátil**: um único `.exe` que roda sem instalar (ex.: num pendrive). |
+| `Rotina-de-Estudos-Setup-2.0.0.exe` | **Instalador**: escolhe a pasta, cria atalhos na Área de Trabalho e no Menu Iniciar e aparece em "Adicionar ou remover programas". |
+| `Rotina-de-Estudos-Portatil-2.0.0.exe` | **Portátil**: um único `.exe` que roda sem instalar (ex.: num pendrive). |
 
 > Como o executável não tem assinatura digital, o Windows SmartScreen pode mostrar
 > "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**.
@@ -23,19 +23,30 @@ Os executáveis gerados ficam em `dist/`:
 Desinstalar o programa não apaga esses dados. Faça backup em **Ajustes → Exportar JSON**.
 Os dados da versão web (navegador) não são compartilhados com o app desktop: exporte lá e importe aqui.
 
-Recursos do app desktop: janela própria com ícone, e o topo do app serve de barra de título (os botões
-minimizar/maximizar/fechar acompanham o tema). Também: atalhos (Ctrl+1…5 para as abas, Ctrl+, para Ajustes),
+Recursos do app desktop: janela própria com ícone, e a faixa do topo serve de barra de título (os botões
+minimizar/maximizar/fechar acompanham o tema). Também: atalhos (Ctrl+1…6 para as abas, Ctrl+, para Ajustes),
 uma única instância aberta por vez, tamanho e posição da janela lembrados, links externos abertos no
 navegador padrão e timer Pomodoro pontual mesmo com a janela minimizada.
 
+### Voltar para a versão antiga
+A interface anterior (1.6.4) está guardada na tag `v1.6.4`, e os executáveis dela continuam em
+`dist/`. O formato dos dados é o mesmo, então dá para alternar entre as duas sem perder nada. Basta
+instalar o `Rotina-de-Estudos-Setup-1.6.4.exe` ou, pelo código (com as mudanças atuais já em um commit):
+
+```bash
+git switch --detach v1.6.4   # abre a antiga
+git switch visual-novo                    # volta para a nova
+```
+
 ### Aba Hoje (painel)
-- **Plano de hoje**: disciplinas do dia com horário sugerido (a partir do "Horário de início dos estudos" em
-  Ajustes), duração, progresso e botões para estudar (▶) e editar as informações (✎). A caixa de seleção
-  é marcada automaticamente quando a meta do dia é cumprida.
-- **Progresso semanal**: horas estudadas por dia, com o planejado ao fundo, e o total da semana.
+- **Semana (topo)**: um botão por dia, com o tempo estudado e o planejado. Clicar mostra o plano daquele dia.
+- **Plano do dia**: a faixa colorida mostra o dia em escala (largura = tempo planejado, preenchimento = tempo
+  estudado, linha vermelha = agora). Abaixo, cada disciplina com horário sugerido (a partir do "Horário de
+  início dos estudos" em Ajustes), progresso e botões para estudar (▶) e editar as informações (✎). A caixa
+  de seleção é marcada automaticamente quando a meta do dia é cumprida.
+- **Foco**: timer em anel, com um bloquinho para cada ciclo da meta diária.
 - **Disciplinas**: estudado e planejado na semana para cada disciplina.
-- **Pomodoro / Foco**: timer em anel com meta diária de ciclos, ciclos concluídos e controles.
-- **Rotina da semana**: grade dia × disciplina e o botão "Gerar nova semana".
+- **Rotina da semana**: os sete dias em colunas (altura = tempo planejado) e o botão "Gerar nova semana".
 
 ## Desenvolvimento
 
@@ -58,7 +69,7 @@ npm test
 
 ## Como usar
 
-0. **Cronogramas** → ao abrir o app, escolha qual cronograma usar (ou crie um novo com nome). Cada cronograma tem disciplinas, rotina, histórico e ajustes próprios. A aba **Cronogramas** (Ctrl+6) ou o nome no topo permitem trocar, renomear ou excluir.
+0. **Cronogramas** → ao abrir o app, escolha qual cronograma usar (ou crie um novo com nome). Cada cronograma tem disciplinas, rotina, histórico e ajustes próprios. A aba **Cronogramas** (Ctrl+6) ou o nome no rodapé da barra lateral permitem trocar, renomear ou excluir.
 1. **Ajustes** → defina as horas disponíveis por dia (0 = folga), a granularidade (ex.: blocos de 30 min) e o tempo mínimo por disciplina.
 2. **Disciplinas** → cadastre nome, peso, dias por semana, dias fixos (ex.: dia da aula), informações e cor.
    Em **Método de planejamento**, escolha **Por horas (peso)** (método original) ou **Por páginas/tópicos**:
@@ -75,7 +86,8 @@ npm test
 ## Estrutura
 
 ```
-index.html, styles.css
+index.html
+styles/               base.css (cores, tipografia, esqueleto), componentes.css, telas.css (por aba)
 server.js             servidor estático da versão web
 electron/main.js      processo principal do app desktop (janela, protocolo app://, menu)
 build/icon.png        ícone (gerado por scripts/gerar-icone.js)
@@ -86,6 +98,7 @@ src/
     horas.js          Função 2: horas por disciplina no dia (maior resto) + pomodoros
     plano.js          junta cronograma + horas + repasses num plano semanal
     timer.js          máquina de estados do Pomodoro (baseada em timestamps)
+    indice.js         índice das sessões por data (somas rápidas para as telas)
     estatisticas.js   números do Histórico (sequência, distribuição, calendário, meta do período)
     sessoes.js        tempo estudado, sequência de dias, estatísticas, CSV
     redistribuicao.js saldo não cumprido → próximos dias
@@ -93,7 +106,11 @@ src/
     estado.js         formato dos dados, padrões, normalização (importação)
     datas.js, rng.js  datas (semana começa na segunda) e gerador com semente
   storage.js          localStorage + backup JSON
-  ui/                 interface (uma aba por arquivo) + store + utilitários de DOM
+  ui/                 interface: uma aba por arquivo, cada uma com `render…` (desenha) e `ligar…` (eventos)
+    store.js          estado, salvamento e cálculos em cache
+    pintar.js         atualiza na página só o que mudou + registro único de eventos
+    componentes.js    peças de HTML repetidas
+    relogio.js        mostradores do timer
   main.js             navegação por abas e laço do timer
 tests/                testes unitários (node:test)
 ```

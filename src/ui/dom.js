@@ -15,8 +15,8 @@ export function textoComLinks(v) {
 }
 
 export function barra(pct, cor) {
-  const p = Math.max(0, Math.min(100, pct));
-  return `<div class="barra" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${p}%;${cor ? `background:${esc(cor)}` : ''}"></span></div>`;
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  return `<div class="barra" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100"><span style="--p:${p}%;${cor ? `background:${esc(cor)}` : ''}"></span></div>`;
 }
 
 const dialogo = () => document.getElementById('dialogo');

@@ -11,7 +11,8 @@ const ESQUEMA = 'app';
 const HOST = 'rotina';
 const URL_INICIAL = `${ESQUEMA}://${HOST}/index.html`;
 const NOME = 'Rotina de Estudos';
-const ALTURA_BARRA = 56; // igual à altura de .topo no styles.css
+const ALTURA_BARRA = 40; // igual a --barra-janela em styles/base.css
+const COR_FUNDO = '#16211d'; // igual a --fundo do tema escuro
 
 const TIPOS = {
   '.html': 'text/html; charset=utf-8',
@@ -24,8 +25,9 @@ const TIPOS = {
 };
 
 // Origem fixa e "segura" (necessária para módulos ES e para o localStorage persistir entre versões).
+// codeCache guarda o JavaScript já compilado, para o app abrir mais rápido.
 protocol.registerSchemesAsPrivileged([
-  { scheme: ESQUEMA, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: ESQUEMA, privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
 ]);
 
 app.setName(NOME);
@@ -93,11 +95,11 @@ function criarJanela() {
     minHeight: 560,
     title: NOME,
     icon: join(RAIZ, 'build', 'icon.png'),
-    backgroundColor: '#0a1020',
+    backgroundColor: COR_FUNDO,
     show: false,
     // O topo da página vira a barra de título; os botões nativos ficam sobrepostos à direita.
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0a1020', symbolColor: '#cbd5e1', height: ALTURA_BARRA },
+    titleBarOverlay: { color: COR_FUNDO, symbolColor: '#eef3ee', height: ALTURA_BARRA },
     webPreferences: {
       preload: join(RAIZ, 'electron', 'preload.cjs'),
       contextIsolation: true,

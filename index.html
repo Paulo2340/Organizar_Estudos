@@ -5,15 +5,52 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Rotina de Estudos</title>
     <link rel="icon" href="build/icon.png" />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles/base.css" />
+    <link rel="stylesheet" href="styles/componentes.css" />
+    <link rel="stylesheet" href="styles/telas.css" />
+    <!-- Carrega os módulos em paralelo, em vez de descobrir um depois do outro. -->
+    <link rel="modulepreload" href="src/main.js" />
+    <link rel="modulepreload" href="src/storage.js" />
+    <link rel="modulepreload" href="src/ui/store.js" />
+    <link rel="modulepreload" href="src/ui/dom.js" />
+    <link rel="modulepreload" href="src/ui/pintar.js" />
+    <link rel="modulepreload" href="src/ui/icones.js" />
+    <link rel="modulepreload" href="src/ui/avatar.js" />
+    <link rel="modulepreload" href="src/ui/componentes.js" />
+    <link rel="modulepreload" href="src/ui/relogio.js" />
+    <link rel="modulepreload" href="src/ui/pomodoroControle.js" />
+    <link rel="modulepreload" href="src/ui/hoje.js" />
+    <link rel="modulepreload" href="src/ui/disciplinas.js" />
+    <link rel="modulepreload" href="src/ui/pomodoro.js" />
+    <link rel="modulepreload" href="src/ui/historico.js" />
+    <link rel="modulepreload" href="src/ui/ajustes.js" />
+    <link rel="modulepreload" href="src/ui/cronogramas.js" />
+    <link rel="modulepreload" href="src/logic/cronograma.js" />
+    <link rel="modulepreload" href="src/logic/datas.js" />
+    <link rel="modulepreload" href="src/logic/estado.js" />
+    <link rel="modulepreload" href="src/logic/estatisticas.js" />
+    <link rel="modulepreload" href="src/logic/horas.js" />
+    <link rel="modulepreload" href="src/logic/indice.js" />
+    <link rel="modulepreload" href="src/logic/metas.js" />
+    <link rel="modulepreload" href="src/logic/plano.js" />
+    <link rel="modulepreload" href="src/logic/redistribuicao.js" />
+    <link rel="modulepreload" href="src/logic/rng.js" />
+    <link rel="modulepreload" href="src/logic/sessoes.js" />
+    <link rel="modulepreload" href="src/logic/timer.js" />
+    <link rel="modulepreload" href="src/logic/validacao.js" />
   </head>
   <body>
-    <header class="topo">
-      <div class="marca"><img src="build/icon.png" alt="" /> <span>Rotina de Estudos</span> <a href="#cronogramas" class="nome-cronograma" id="nome-cronograma" title="Trocar de cronograma" hidden></a></div>
-      <nav class="abas" id="abas"></nav>
-      <a href="#pomodoro" class="mini-timer" id="mini-timer" hidden></a>
-    </header>
-    <main id="conteudo" class="conteudo"></main>
+    <aside class="lateral">
+      <div class="marca"><img src="build/icon.png" alt="" width="30" height="30" /><span>Rotina de Estudos</span></div>
+      <nav class="abas" id="abas" aria-label="Principal"></nav>
+      <a href="#pomodoro" class="mini-timer" id="mini-timer" title="Abrir o Pomodoro" hidden>
+        <span id="mini-desenho"></span>
+        <span><strong id="mini-tempo"></strong><small id="mini-nome"></small></span>
+      </a>
+      <a href="#cronogramas" class="nome-cronograma" id="nome-cronograma" title="Trocar de cronograma" hidden></a>
+    </aside>
+    <div class="barra-janela"></div>
+    <main id="conteudo"></main>
     <dialog id="dialogo"></dialog>
     <div id="toasts" class="toasts" aria-live="polite"></div>
     <script type="module" src="src/main.js"></script>

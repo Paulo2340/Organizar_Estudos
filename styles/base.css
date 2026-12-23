@@ -1,0 +1,176 @@
+/* Cores, tipografia e esqueleto da página (barra lateral + conteúdo).
+   Ideia: um quadro de estudos. O verde-lousa e o giz amarelo ficam quietos no fundo;
+   quem traz cor são as disciplinas. O tomate é reservado ao foco do Pomodoro. */
+
+:root {
+  --fundo: #edf2ee;
+  --lateral: #e1e9e3;
+  --superficie: #ffffff;
+  --item: #f3f7f4;
+  --borda: #d3ded6;
+  --trilha: #dbe5de;
+  --texto: #14231c;
+  --sutil: #53665b;
+  --acento: #1c6b49;
+  --acento-forte: #155639;
+  --sobre-acento: #ffffff;
+  --foco: #d43d2a;
+  --sucesso: #1f7d4c;
+  --aviso: #96660a;
+  --perigo: #bd2a45;
+  --sombra: 0 12px 32px rgba(20, 35, 28, 0.16);
+
+  --fonte-titulo: Bahnschrift, 'DIN Alternate', 'Segoe UI', system-ui, sans-serif;
+  --fonte-texto: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --rapido: 140ms ease-out;
+  --suave: 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --barra-janela: 0px;
+  color-scheme: light;
+}
+:root[data-tema='escuro'] {
+  --fundo: #16211d;
+  --lateral: #101916;
+  --superficie: #1d2a25;
+  --item: #25342e;
+  --borda: #30423b;
+  --trilha: #31433c;
+  --texto: #eef3ee;
+  --sutil: #a3b7ad;
+  --acento: #f3d36b;
+  --acento-forte: #ffe28a;
+  --sobre-acento: #1f240d;
+  --foco: #ff7461;
+  --sucesso: #6fcf97;
+  --aviso: #f0b45a;
+  --perigo: #ff8a9b;
+  --sombra: 0 14px 36px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+/* Mesmos valores do bloco acima, para o tema automático com o sistema no escuro. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema]) {
+    --fundo: #16211d;
+    --lateral: #101916;
+    --superficie: #1d2a25;
+    --item: #25342e;
+    --borda: #30423b;
+    --trilha: #31433c;
+    --texto: #eef3ee;
+    --sutil: #a3b7ad;
+    --acento: #f3d36b;
+    --acento-forte: #ffe28a;
+    --sobre-acento: #1f240d;
+    --foco: #ff7461;
+    --sucesso: #6fcf97;
+    --aviso: #f0b45a;
+    --perigo: #ff8a9b;
+    --sombra: 0 14px 36px rgba(0, 0, 0, 0.45);
+    color-scheme: dark;
+  }
+}
+:root.desktop { --barra-janela: 40px; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--fundo); scroll-padding-top: calc(var(--barra-janela) + 16px); }
+body {
+  margin: 0; min-height: 100vh;
+  display: grid; grid-template-columns: 228px minmax(0, 1fr);
+  background: var(--fundo); color: var(--texto);
+  font: 15px/1.5 var(--fonte-texto);
+}
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-family: var(--fonte-titulo); line-height: 1.2; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 2rem; }
+h2 { font-size: 1.3rem; }
+h3 { font-size: 1.08rem; }
+a { color: var(--acento); }
+.sutil { color: var(--sutil); }
+.pequeno { font-size: 0.85rem; }
+.ic { flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--trilha); border-radius: 99px; border: 3px solid var(--fundo); }
+::-webkit-scrollbar-thumb:hover { background: var(--sutil); }
+
+/* ---------- barra lateral ---------- */
+.lateral {
+  position: sticky; top: 0; height: 100vh; z-index: 10;
+  display: flex; flex-direction: column; gap: 10px; padding: 16px 12px;
+  background: var(--lateral);
+}
+.marca { display: flex; align-items: center; gap: 10px; padding: 2px 8px 14px; font: 600 1.05rem/1.2 var(--fonte-titulo); }
+.marca img { border-radius: 8px; }
+.abas { --aba: 0; position: relative; display: grid; grid-auto-rows: 44px; }
+/* Um só marcador, que desliza até a aba atual. */
+.abas::before {
+  content: ''; position: absolute; inset: 0 0 auto; height: 44px; border-radius: 10px; background: var(--acento);
+  transform: translateY(calc(var(--aba) * 100%)); transition: transform 260ms cubic-bezier(0.3, 1, 0.4, 1);
+}
+.abas a {
+  position: relative; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 10px;
+  color: var(--sutil); text-decoration: none; font-weight: 500; transition: color var(--rapido);
+}
+.abas a:hover { color: var(--texto); }
+.abas a[aria-current] { color: var(--sobre-acento); font-weight: 600; }
+.nome-cronograma {
+  padding: 8px 12px; color: var(--sutil); font-size: 0.85rem; text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.nome-cronograma:hover { color: var(--texto); text-decoration: underline; }
+.mini-timer {
+  margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px;
+  background: var(--superficie); color: var(--texto); text-decoration: none;
+}
+.mini-timer + .nome-cronograma { margin-top: 0; }
+.mini-timer[hidden] + .nome-cronograma { margin-top: auto; }
+.mini-timer .anel { width: 34px; height: 34px; display: block; }
+.mini-timer > span:last-child { min-width: 0; display: grid; }
+.mini-timer strong { font: 600 1.15rem/1.1 var(--fonte-titulo); font-variant-numeric: tabular-nums; }
+.mini-timer small { color: var(--sutil); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- conteúdo ---------- */
+#conteudo { min-width: 0; padding: calc(var(--barra-janela) + 12px) 32px 64px; }
+.desktop #conteudo { padding-top: 48px; }
+:root:not(.desktop) #conteudo { padding-top: 28px; }
+.vista { max-width: 1280px; margin: 0 auto; }
+.escolhendo .lateral { display: none; }
+.escolhendo body { grid-template-columns: minmax(0, 1fr); }
+
+/* App desktop: a faixa do topo arrasta a janela (os botões do Windows ficam à direita dela). */
+.barra-janela { display: none; }
+.desktop .barra-janela {
+  display: block; position: fixed; inset: 0 0 auto 0; height: var(--barra-janela); z-index: 9;
+  background: var(--fundo); -webkit-app-region: drag;
+}
+.desktop .marca { -webkit-app-region: drag; }
+
+@media (max-width: 1080px) {
+  body { grid-template-columns: 68px minmax(0, 1fr); }
+  .marca { padding: 2px 7px 14px; }
+  .marca span, .abas span, .nome-cronograma { display: none; }
+  .abas a { justify-content: center; padding: 0; }
+  .mini-timer { flex-direction: column; gap: 4px; padding: 8px 2px; }
+  .mini-timer strong { font-size: 0.85rem; text-align: center; }
+  .mini-timer small { display: none; }
+  #conteudo { padding-inline: 20px; }
+}
+@media (max-width: 640px) {
+  body { display: block; }
+  .lateral { position: fixed; inset: auto 0 0; height: auto; padding: 6px 8px; flex-direction: row; align-items: center; }
+  .marca { display: none; }
+  .abas { flex: 1; grid-auto-flow: column; grid-auto-columns: 1fr; grid-auto-rows: 48px; }
+  .abas::before { inset: 0 auto 0 0; height: auto; width: calc(100% / 6); transform: translateX(calc(var(--aba) * 100%)); }
+  .mini-timer { margin: 0; flex-direction: row; padding: 6px 8px; }
+  .mini-timer .anel { width: 22px; height: 22px; }
+  #conteudo { padding-inline: 14px; padding-bottom: 96px; }
+  h1 { font-size: 1.6rem; }
+}
+
+/* ---------- movimento ---------- */
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 240ms; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+}

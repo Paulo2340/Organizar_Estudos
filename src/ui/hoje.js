@@ -1,186 +1,223 @@
-// Aba principal (Hoje): painel com plano do dia, progresso semanal, disciplinas, Pomodoro e grade da semana.
-import { store, planoAtual, hojeInfo, gerarCronograma, disciplinaPorId } from './store.js';
+// Aba "Hoje": semana no topo (navegação + progresso), plano do dia, foco, disciplinas e grade da semana.
+import { store, planoAtual, hojeInfo, gerarCronograma, disciplinaPorId, indiceSessoes, derivar } from './store.js';
 import { esc, barra, confirmar, pedirTexto, toast } from './dom.js';
+import { pintar, ao } from './pintar.js';
 import { icone } from './icones.js';
 import { avatar } from './avatar.js';
-import { ABREV_DIAS, NOMES_DIAS, formatarMinutos, chaveSemana, indiceDia } from '../logic/datas.js';
+import { topoPagina, topoCard, alerta, vazio, anel, trilhaCiclos } from './componentes.js';
+import { lerRelogio } from './relogio.js';
+import { ABREV_DIAS, NOMES_DIAS, formatarMinutos, chaveSemana, indiceDia, lerDataISO } from '../logic/datas.js';
 import { pomodorosEquivalentes } from '../logic/horas.js';
-import { minutosEstudados, minutosPorDisciplinaNaData } from '../logic/sessoes.js';
+import { minutosNasDatas, ciclosNaData, estudadoNaData } from '../logic/indice.js';
 import { minutosPlanejadosSemana, horariosSugeridos } from '../logic/plano.js';
 import { calcularSaldo, redistribuirSaldo } from '../logic/redistribuicao.js';
 import * as C from './pomodoroControle.js';
 import { cotaPorEstudo, formatarQtd } from '../logic/metas.js';
 
-const RAIO_ANEL = 54;
-const maiuscula = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-export const CIRC_ANEL = 2 * Math.PI * RAIO_ANEL;
-
-// Dia que está sendo visto no "Plano do dia" (navegação temporária pela semana). null = hoje.
+// Dia que está sendo visto no plano (navegação temporária pela semana). null = hoje.
 let visto = null; // { semana, idx }
+let direcao = ''; // lado de onde o plano entra ao trocar de dia
 // Matéria sorteada como "próxima a estudar" para cada dia visto (fica fixa até concluir ou sortear outra).
 const sorteadas = new Map(); // data 'YYYY-MM-DD' -> disciplinaId
 
-export function renderHoje(raiz) {
+const maiuscula = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const corDe = (d) => esc(d?.cor || 'var(--acento)');
+const somar = (lista) => lista.reduce((s, x) => s + x.minutos, 0);
+
+/** Tudo o que a tela (e os cliques nela) precisa saber sobre o momento atual. */
+function contexto() {
   const e = store.estado;
   const { hoje, hojeIdx, semana, datas } = hojeInfo();
-  const plano = planoAtual();
   if (visto && (visto.semana !== semana || visto.idx === hojeIdx)) visto = null;
   const vIdx = visto ? visto.idx : hojeIdx;
   const vData = datas[vIdx];
-  const estudadoHoje = minutosPorDisciplinaNaData(e.sessoes, vData);
-  const pc = e.config.pomodoro;
+  const plano = planoAtual();
+  const indice = indiceSessoes();
+  return { e, hoje, hojeIdx, semana, datas, vIdx, vData, plano, indice, itens: plano.dias[vIdx], estudado: estudadoNaData(indice, vData) };
+}
 
+function saldoDaSemana({ e, semana, plano, datas, hojeIdx }) {
   const gerado = e.cronograma ? new Date(e.cronograma.geradoEm) : null;
   const desdeIdx = gerado && chaveSemana(gerado) === semana ? indiceDia(gerado) : 0;
-  const saldo = calcularSaldo(plano, e.sessoes, datas, hojeIdx, desdeIdx);
-  // Avisos de um dia específico aparecem só no card do plano desse dia; os gerais ficam no topo.
-  const avisos = [...(e.cronograma?.avisos || []), ...plano.avisos.filter((a) => a.dia == null)];
-  const avisosDia = plano.avisos.filter((a) => a.dia != null);
+  const daSemana = derivar(`semana:${semana}`, (l) => l.filter((s) => s.data >= datas[0] && s.data <= datas[6]));
+  return calcularSaldo(plano, daSemana, datas, hojeIdx, desdeIdx);
+}
 
-  raiz.innerHTML = `
-    ${saudacao(e, hojeIdx)}
-    ${avisos.map((a) => `<div class="alerta">${icone('alerta', { tamanho: 16 })}<span>${esc(a.mensagem)}</span></div>`).join('')}
+export function renderHoje(raiz) {
+  const c = contexto();
+  const { e, plano } = c;
+  const saldo = saldoDaSemana(c);
+  // Avisos de um dia específico aparecem só no plano desse dia; os gerais ficam no topo.
+  const avisos = [...(e.cronograma?.avisos || []), ...plano.avisos.filter((a) => a.dia == null)];
+
+  pintar(
+    raiz,
+    `${saudacao(c)}
+    ${avisos.map((a) => alerta(esc(a.mensagem))).join('')}
     ${
       plano.foraDoCronograma.length
-        ? `<div class="alerta">${icone('alerta', { tamanho: 16 })}<span>Fora do cronograma atual: ${plano.foraDoCronograma
-            .map((d) => `<strong>${esc(d.nome)}</strong>`)
-            .join(', ')}. <button class="link" data-acao="regenerar">Regenerar mantendo a semente</button></span></div>`
+        ? alerta(
+            `Fora do cronograma atual: ${plano.foraDoCronograma.map((d) => `<strong>${esc(d.nome)}</strong>`).join(', ')}. <button class="link" data-acao="regenerar">Regenerar mantendo a semente</button>`,
+          )
         : ''
     }
+    ${faixaSemana(c)}
     <div class="painel">
-      ${cardPlanoHoje(e, plano.dias[vIdx], estudadoHoje, pc, vIdx, vData, hojeIdx, avisosDia)}
-      ${cardCadastro()}
-      ${e.prefs?.mostrarProgressoSemanal !== false ? cardSemanal(e, plano, datas, hojeIdx) : ''}
-      ${cardDisciplinas(e, plano, datas)}
-      ${cardPomodoro(e, plano.dias[vIdx], vData, pc, estudadoHoje)}
+      <div class="painel-principal">
+        ${cardPlano(c)}
+        ${saldo.size ? cardSaldo(e, saldo) : ''}
+      </div>
+      <div class="painel-lado">
+        ${cardFoco(c)}
+        ${cardDisciplinas(c)}
+      </div>
     </div>
-    ${saldo.size ? cardSaldo(saldo) : ''}
-    ${cardRotinaSemana(plano, hojeIdx, e, vIdx)}
-  `;
-
-  ligarEventos(raiz, { e, plano, saldo, hojeIdx, semana, vIdx, vData, hoje });
+    ${cardSemana(c)}`,
+  );
+  direcao = '';
 }
 
 // ---------- cabeçalho ----------
-function saudacao(e, hojeIdx) {
+function saudacao({ e, hojeIdx }) {
   const h = new Date().getHours();
-  const [texto, ic] = h < 5 ? ['Boa noite!', 'lua'] : h < 12 ? ['Bom dia!', 'sol'] : h < 18 ? ['Boa tarde!', 'entardecer'] : ['Boa noite!', 'lua'];
+  const texto = h < 5 || h >= 18 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde';
   const nome = e.prefs?.nome;
-  const comNome = (t) => (nome ? t.replace('!', ', ' + esc(nome) + '!') : t);
   const data = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
   const horas = e.config.horasPorDia[hojeIdx];
-  return `
-    <section class="saudacao">
-      <div class="saudacao-icone">${icone(ic, { tamanho: 30 })}</div>
-      <div>
-        <h1>${comNome(texto)} <span class="brilho">${icone('brilho', { tamanho: 26 })}</span></h1>
-        <p>${esc(maiuscula(data))} · ${horas > 0 ? `${formatarMinutos(horas * 60)} disponíveis para estudar hoje` : 'hoje é dia de folga 🌴'}</p>
-      </div>
-    </section>`;
+  return topoPagina(
+    `${texto}${nome ? `, ${esc(nome)}` : ''}`,
+    `${esc(maiuscula(data))}. ${horas > 0 ? `Você tem ${formatarMinutos(horas * 60)} para estudar.` : 'Hoje é dia de folga.'}`,
+  );
 }
 
-function cabecalhoCard(ic, titulo, subtitulo, direita = '') {
-  return `
-    <header class="card-topo">
-      <div class="card-icone">${icone(ic, { tamanho: 22 })}</div>
-      <div class="card-titulos"><h2>${titulo}</h2>${subtitulo ? `<p>${subtitulo}</p>` : ''}</div>
-      ${direita}
-    </header>`;
+// ---------- semana (navegação + progresso) ----------
+function faixaSemana({ e, plano, datas, indice, hojeIdx, vIdx }) {
+  const progresso = e.prefs?.mostrarProgressoSemanal !== false;
+  const comAviso = new Set(plano.avisos.filter((a) => a.dia != null).map((a) => a.dia));
+  return `<nav class="faixa-semana" aria-label="Escolher dia da semana">${datas
+    .map((data, i) => {
+      const feito = minutosNasDatas(indice, [data]);
+      const previsto = somar(plano.dias[i]);
+      const folga = e.config.horasPorDia[i] <= 0;
+      const classes = ['dia', i === vIdx ? 'ativo' : '', i === hojeIdx ? 'eh-hoje' : '', folga ? 'folga' : ''].join(' ');
+      const dica = `${NOMES_DIAS[i]}${i === hojeIdx ? ' (hoje)' : ''}: ${formatarMinutos(feito)} estudados de ${formatarMinutos(previsto)} planejados${comAviso.has(i) ? '. Tem avisos' : ''}`;
+      return `<button class="${classes}" data-dia="${i}" title="${dica}" aria-label="${dica}" ${i === vIdx ? 'aria-current="date"' : ''}>
+        <span class="dia-nome">${ABREV_DIAS[i]} <b>${lerDataISO(data).getDate()}</b>${comAviso.has(i) ? '<i class="dia-aviso"></i>' : ''}</span>
+        ${
+          progresso
+            ? `<span class="dia-tempo">${folga && !feito ? 'folga' : `<b>${formatarMinutos(feito)}</b> de ${formatarMinutos(previsto)}`}</span>
+               ${barra(previsto ? (feito / previsto) * 100 : feito ? 100 : 0)}`
+            : ''
+        }
+      </button>`;
+    })
+    .join('')}</nav>`;
 }
 
-// ---------- plano de hoje ----------
+// ---------- plano do dia ----------
 function rotuloDia(vIdx, hojeIdx) {
   const dif = vIdx - hojeIdx;
   return dif === 0 ? 'hoje' : dif === -1 ? 'ontem' : dif === 1 ? 'amanhã' : NOMES_DIAS[vIdx].toLowerCase();
 }
 
-function cardPlanoHoje(e, itens, estudadoHoje, pc, vIdx, vData, hojeIdx, avisosDia = []) {
-  const doDia = avisosDia.filter((a) => a.dia === vIdx);
-  const diasComAviso = new Set(avisosDia.map((a) => a.dia));
+/** Marcação manual prevalece sobre o tempo estudado. */
+function situacao(e, vData, item, estudado) {
+  const manual = e.conclusoes?.[vData]?.[item.id];
+  const porTempo = item.minutos > 0 && estudado >= item.minutos;
+  return { porTempo, feito: typeof manual === 'boolean' ? manual : porTempo };
+}
+
+function cardPlano(c) {
+  const { e, plano, itens, estudado, vIdx, vData, hojeIdx } = c;
+  const doDia = plano.avisos.filter((a) => a.dia === vIdx);
   const itensHora = itens.filter((x) => !x.topicos);
   const itensTopico = itens.filter((x) => x.topicos);
-  const planejado = itensHora.reduce((s, x) => s + x.minutos, 0);
-  const estudado = itensHora.reduce((s, x) => s + Math.min(x.minutos, estudadoHoje.get(x.id) || 0), 0);
+  const planejado = somar(itensHora);
+  const cumprido = itensHora.reduce((s, x) => s + Math.min(x.minutos, estudado.get(x.id) || 0), 0);
   // Progresso pelo tempo das disciplinas por hora; se o dia só tiver disciplinas por tópicos, pelas marcadas.
   const topicosFeitos = itensTopico.filter((x) => e.conclusoes?.[vData]?.[x.id] === true).length;
   const pct = planejado
-    ? Math.round((estudado / planejado) * 100)
+    ? Math.round((cumprido / planejado) * 100)
     : itensTopico.length
       ? Math.round((topicosFeitos / itensTopico.length) * 100)
       : 0;
   const horarios = horariosSugeridos(itensHora, e.config.horarioInicio);
   const rot = rotuloDia(vIdx, hojeIdx);
   const ehHoje = vIdx === hojeIdx;
-  const dataCurta = new Date(vData + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
 
   let corpo;
   if (!e.disciplinas.length) {
-    corpo = `<div class="vazio-card">${icone('livro', { tamanho: 34 })}<p>Cadastre suas disciplinas para montar o plano do dia.</p><a class="btn primario" href="#disciplinas">${icone('mais', { tamanho: 18 })} Adicionar disciplina</a></div>`;
+    corpo = vazio('livro', 'Cadastre suas disciplinas para montar o plano do dia.', `<a class="btn primario" href="#disciplinas">${icone('mais', { tamanho: 18 })} Adicionar disciplina</a>`);
   } else if (!e.cronograma) {
-    corpo = `<div class="vazio-card">${icone('dado', { tamanho: 34 })}<p>Ainda não há cronograma para a semana.</p><button class="btn primario" data-acao="nova-semana">${icone('dado', { tamanho: 18 })} Gerar semana</button></div>`;
+    corpo = vazio('dado', 'A semana ainda não tem cronograma.', `<button class="btn primario" data-acao="nova-semana">${icone('dado', { tamanho: 18 })} Gerar semana</button>`);
   } else if (!itens.length) {
-    corpo = `<div class="vazio-card">${icone('lua', { tamanho: 34 })}<p>${e.config.horasPorDia[vIdx] > 0 ? `Nenhuma disciplina planejada para ${rot}.` : 'Dia de folga — descanse!'}</p></div>`;
+    corpo = vazio('lua', e.config.horasPorDia[vIdx] > 0 ? `Nenhuma disciplina planejada para ${rot}.` : 'Dia de folga. Descanse!');
   } else {
-    const linha = (item, horario) =>
-      itemPlano(disciplinaPorId(item.id), item, estudadoHoje.get(item.id) || 0, horario, pc, e.conclusoes?.[vData]?.[item.id]);
-    const divisor = (texto, ic) =>
-      `<li class="divisor-plano" role="separator" aria-label="${texto}">${icone(ic, { tamanho: 14 })}<span>${texto}</span></li>`;
-    const ambos = itensHora.length && itensTopico.length;
-    corpo = `<ul class="itens-plano">
-      ${ambos ? divisor(`Por horas · ${formatarMinutos(planejado)}`, 'relogio') : ''}
-      ${itensHora.map((item, i) => linha(item, horarios[i])).join('')}
-      ${itensTopico.length ? divisor('Por páginas/tópicos · fora das horas do dia', 'livro') : ''}
-      ${itensTopico.map((item) => linha(item, null)).join('')}
-    </ul>`;
+    const linhas = (lista, comHorario) =>
+      `<ul class="itens-plano">${lista.map((item, i) => itemPlano(c, item, comHorario ? horarios[i] : null)).join('')}</ul>`;
+    corpo = `
+      ${itensHora.length ? faixaDia(c, itensHora, horarios) : ''}
+      ${e.prefs?.sugerirProxima !== false ? cardProxima(c) : ''}
+      ${itensHora.length ? linhas(itensHora, true) : ''}
+      ${itensTopico.length ? `${itensHora.length ? '<h3 class="divisor">Por páginas ou tópicos, fora das horas do dia</h3>' : ''}${linhas(itensTopico, false)}` : ''}`;
   }
 
   return `
-    <section class="card area-plano">
-      <nav class="nav-dia" aria-label="Escolher dia da semana">
-        <button class="btn-icone" data-dia="${vIdx - 1}" ${vIdx === 0 ? 'disabled' : ''} title="Dia anterior" aria-label="Dia anterior"><span class="seta-esq">${icone('chevron', { tamanho: 16 })}</span></button>
-        <div class="nav-dia-dias">${ABREV_DIAS.map(
-          (n, i) => `<button class="${i === vIdx ? 'ativo' : ''} ${i === hojeIdx ? 'eh-hoje' : ''} ${diasComAviso.has(i) ? 'com-aviso' : ''}" data-dia="${i}" title="${NOMES_DIAS[i]}${i === hojeIdx ? ' (hoje)' : ''}${diasComAviso.has(i) ? ' · tem avisos' : ''}">${n}</button>`,
-        ).join('')}</div>
-        <button class="btn-icone" data-dia="${vIdx + 1}" ${vIdx === 6 ? 'disabled' : ''} title="Próximo dia" aria-label="Próximo dia"><span class="seta-dir">${icone('chevron', { tamanho: 16 })}</span></button>
-      </nav>
+    <section class="card plano">
+      ${topoCard(
+        ehHoje ? 'Plano de hoje' : `Plano de ${esc(rot)}`,
+        planejado ? `${formatarMinutos(cumprido)} cumpridos de ${formatarMinutos(planejado)}` : '',
+        itens.length && e.prefs?.mostrarProgressoDia !== false ? `<strong class="pct" aria-label="Progresso do dia">${pct}%</strong>` : '',
+      )}
       ${
         ehHoje
           ? ''
-          : `<div class="alerta info-dia">${icone('info', { tamanho: 16 })}<span>Você está vendo a rotina de <strong>${esc(rot)}</strong>. O tempo estudado aqui (▶) conta para esse dia.</span><button class="btn pequeno" data-dia="${hojeIdx}">Voltar para hoje</button></div>`
+          : alerta(`Você está vendo a rotina de <strong>${esc(rot)}</strong>. O que estudar por aqui conta para esse dia.`, {
+              ic: 'info',
+              classe: 'info',
+              acao: `<button class="btn pequeno" data-dia="${hojeIdx}">Voltar para hoje</button>`,
+            })
       }
-      ${cabecalhoCard(
-        'prancheta',
-        ehHoje ? 'Plano de hoje' : `Plano de ${esc(rot)}`,
-        `Sua rotina de estudos para ${esc(rot)} (${esc(maiuscula(dataCurta))}).`,
-        itens.length && e.prefs?.mostrarProgressoDia !== false
-          ? `<div class="progresso-dia"><div><span>Progresso do dia</span><strong>${pct}%</strong></div>${barra(pct)}</div>`
-          : '',
-      )}
-      ${
-        doDia.length
-          ? `<div class="avisos-dia" role="note">${icone('alerta', { tamanho: 16 })}<ul>${doDia
-              .map((a) => `<li>${esc(a.texto || a.mensagem)}</li>`)
-              .join('')}</ul></div>`
-          : ''
-      }
-      ${e.prefs?.sugerirProxima !== false && e.cronograma ? cardProxima(e, itens, estudadoHoje, vData) : ''}
-      ${corpo}
-      <footer class="card-rodape">
+      ${doDia.map((a) => alerta(esc(a.texto || a.mensagem))).join('')}
+      <div class="plano-corpo ${direcao}" data-chave="plano-${vData}">${corpo}</div>
+      <footer class="rodape-card">
         <a class="btn" href="#disciplinas">${icone('mais', { tamanho: 18 })} Adicionar disciplina</a>
-        <a class="link-seta" href="#semana" data-acao="ver-semana">${icone('lista', { tamanho: 18 })} Ver semana completa ${icone('seta', { tamanho: 18 })}</a>
+        <a class="link" href="#semana" data-acao="ver-semana">Ver semana completa</a>
       </footer>
     </section>`;
 }
 
-// ---------- próxima matéria (sorteio) ----------
-/** Matérias do dia ainda não concluídas (pela marcação manual ou pelo tempo estudado). */
-function pendentesDoDia(e, itens, estudadoHoje, vData) {
-  return itens.filter((x) => {
-    const manual = e.conclusoes?.[vData]?.[x.id];
-    if (typeof manual === 'boolean') return !manual;
-    return x.topicos || (estudadoHoje.get(x.id) || 0) < x.minutos;
-  });
+/** O dia desenhado em escala: cada bloco tem a largura do tempo planejado e se preenche com o estudado. */
+function faixaDia({ e, estudado, vIdx, hojeIdx }, itens, horarios) {
+  const total = somar(itens);
+  if (!total) return '';
+  let agora = '';
+  if (vIdx === hojeIdx && horarios[0]) {
+    const [h, m] = e.config.horarioInicio.split(':').map(Number);
+    const d = new Date();
+    const pos = (d.getHours() * 60 + d.getMinutes() - h * 60 - m) / total;
+    if (pos >= 0 && pos <= 1) agora = `<i class="agora" style="left:${(pos * 100).toFixed(1)}%" title="Agora"></i>`;
+  }
+  return `<div class="faixa-dia" aria-hidden="true">
+    <div class="blocos">
+      ${itens
+        .map((x, i) => {
+          const d = disciplinaPorId(x.id);
+          const p = Math.min(100, Math.round(((estudado.get(x.id) || 0) / x.minutos) * 100));
+          return `<div class="bloco ${i ? '' : 'primeiro'} ${i === itens.length - 1 ? 'ultimo' : ''}" data-chave="bloco-${esc(x.id)}" style="--cor:${corDe(d)};flex-grow:${x.minutos}" title="${esc(d.nome)}: ${formatarMinutos(x.minutos)}">
+            <span class="cheio" style="--p:${p}%"></span>
+            <b>${esc(d.nome)}</b><small>${horarios[i] ? horarios[i].inicio : formatarMinutos(x.minutos)}</small>
+          </div>`;
+        })
+        .join('')}
+      ${agora}
+    </div>
+    ${horarios.length && horarios.at(-1) ? `<span class="fim">até ${horarios.at(-1).fim}</span>` : ''}
+  </div>`;
 }
+
+// ---------- próxima matéria (sorteio) ----------
+const pendentesDoDia = ({ e, itens, estudado, vData }) => itens.filter((x) => !situacao(e, vData, x, estudado.get(x.id) || 0).feito);
 
 /** Sorteia uma pendente, evitando repetir a atual quando houver outra opção. */
 function sortearProxima(pendentes, atual = null) {
@@ -188,13 +225,12 @@ function sortearProxima(pendentes, atual = null) {
   return opcoes.length ? opcoes[Math.floor(Math.random() * opcoes.length)].id : null;
 }
 
-function cardProxima(e, itens, estudadoHoje, vData) {
-  const pendentes = pendentesDoDia(e, itens, estudadoHoje, vData);
+function cardProxima(c) {
+  const { vData } = c;
+  const pendentes = pendentesDoDia(c);
   if (!pendentes.length) {
     sorteadas.delete(vData);
-    return itens.length
-      ? `<div class="proxima-materia concluida">${icone('checkCirculo', { tamanho: 20 })}<span>Todas as matérias do dia concluídas. Bom trabalho!</span></div>`
-      : '';
+    return `<div class="proxima concluida" data-chave="proxima-fim">${icone('checkCirculo', { tamanho: 22 })}<strong>Todas as matérias do dia concluídas. Bom trabalho!</strong></div>`;
   }
   let id = sorteadas.get(vData);
   if (!pendentes.some((x) => x.id === id)) {
@@ -202,368 +238,267 @@ function cardProxima(e, itens, estudadoHoje, vData) {
     sorteadas.set(vData, id);
   }
   const d = disciplinaPorId(id);
-  if (!d) return '';
+  const unica = pendentes.length < 2;
   return `
-    <div class="proxima-materia" style="--cor:${esc(d.cor || 'var(--acento)')}">
-      ${avatar(d, { tamanho: 36 })}
-      <div class="proxima-texto">
-        <small>${icone('dado', { tamanho: 14 })} Próxima matéria a estudar</small>
-        <strong>${esc(d.nome)}</strong>
-      </div>
-      <div class="proxima-acoes">
-        <button class="btn primario pequeno" data-estudar="${esc(d.id)}" title="Começar um foco nesta matéria">${icone('play', { tamanho: 14 })} Seguir</button>
-        <button class="btn pequeno" data-acao="sortear-proxima" ${pendentes.length > 1 ? '' : 'disabled'} title="${pendentes.length > 1 ? 'Sortear outra matéria pendente' : 'Só resta esta matéria pendente'}">${icone('trocar', { tamanho: 14 })} Sortear outra</button>
-      </div>
+    <div class="proxima" data-chave="proxima-${esc(id)}" style="--cor:${corDe(d)}">
+      ${avatar(d, { tamanho: 40 })}
+      <div class="proxima-texto"><small>Próxima matéria</small><strong>${esc(d.nome)}</strong></div>
+      <button class="btn" data-acao="sortear-proxima" ${unica ? 'disabled' : ''} title="${unica ? 'Só resta esta matéria pendente' : 'Sortear outra matéria pendente'}">${icone('dado', { tamanho: 18 })} Sortear outra</button>
+      <button class="btn primario" data-estudar="${esc(d.id)}" title="Começar um foco nesta matéria">${icone('play', { tamanho: 16 })} Estudar</button>
     </div>`;
 }
 
-function itemPlano(d, item, estudado, horario, pc, manual) {
-  const pct = item.minutos ? Math.min(100, Math.round((estudado / item.minutos) * 100)) : 0;
-  const feitoPorTempo = item.minutos > 0 && estudado >= item.minutos;
-  const feito = typeof manual === 'boolean' ? manual : feitoPorTempo;
-  const primeiraLinha = (d.informacoes || '').split('\n').find((l) => l.trim());
+function itemPlano({ e, vData, estudado: mapa }, item, horario) {
+  const d = disciplinaPorId(item.id);
+  const estudado = mapa.get(item.id) || 0;
+  const { porTempo, feito } = situacao(e, vData, item, estudado);
+  const pct = item.topicos ? (feito ? 100 : 0) : item.minutos ? Math.min(100, Math.round((estudado / item.minutos) * 100)) : 0;
   const cota = cotaPorEstudo(d);
-  const subtitulo = primeiraLinha || (item.topicos ? 'Marque quando concluir' : `≈ ${pomodorosEquivalentes(item.minutos, pc)} pomodoros`);
-  const hora = item.topicos
-    ? `${icone('livro', { tamanho: 18 })}
-        <div>${cota ? `${formatarQtd(cota.porEstudo)} ${esc(cota.unidade)}` : '—'}<small>por estudo</small></div>`
-    : `${icone('relogio', { tamanho: 18 })}
-        <div>${horario ? `${horario.inicio} – ${horario.fim}` : formatarMinutos(item.minutos)}<small>${horario ? `(${formatarMinutos(item.minutos)})` : 'planejado'}${item.extra ? ` · +${formatarMinutos(item.extra)} saldo` : ''}</small></div>`;
-  const prog = item.topicos
-    ? `<div class="item-prog-topo"><small>${estudado ? `${formatarMinutos(estudado)} estudados` : 'Sem tempo fixo'}</small><span>${feito ? '100%' : '0%'}</span></div>
-        ${barra(feito ? 100 : 0, d.cor)}`
-    : `<div class="item-prog-topo"><small>${formatarMinutos(estudado)}</small><span>${pct}%</span></div>
-        ${barra(pct, d.cor)}`;
+  const anotacao = (d.informacoes || '').split('\n').find((l) => l.trim());
+  const subtitulo = anotacao || (item.topicos ? 'Marque quando concluir' : `Cerca de ${pomodorosEquivalentes(item.minutos, e.config.pomodoro)} pomodoros`);
+  const quando = item.topicos
+    ? `<strong>${cota ? `${formatarQtd(cota.porEstudo)} ${esc(cota.unidade)}` : '—'}</strong><small>por estudo</small>`
+    : `<strong>${horario ? `${horario.inicio} – ${horario.fim}` : formatarMinutos(item.minutos)}</strong><small>${horario ? formatarMinutos(item.minutos) : 'planejado'}${item.extra ? `, +${formatarMinutos(item.extra)} de saldo` : ''}</small>`;
+  const progresso = item.topicos ? (estudado ? `${formatarMinutos(estudado)} estudados` : 'Sem tempo fixo') : formatarMinutos(estudado);
+  const nome = esc(d.nome);
   return `
-    <li class="item-plano ${feito ? 'feito' : ''}" style="--cor:${esc(d.cor || 'var(--acento)')}">
-      <button type="button" class="caixa" data-concluir="${esc(d.id)}" data-feito="${feito ? '1' : '0'}" data-auto="${feitoPorTempo ? '1' : '0'}" title="${feito ? 'Concluída — clique para desfazer' : 'Pendente — clique para marcar como concluída'}" aria-pressed="${feito}" aria-label="${feito ? 'Desfazer conclusão de' : 'Concluir'} ${esc(d.nome)}">${feito ? icone('check', { tamanho: 16 }) : ''}</button>
-      ${avatar(d, { tamanho: 44, classe: 'tile' })}
-      <div class="item-texto">
-        <strong>${esc(d.nome)}</strong>
-        <small title="${esc(subtitulo)}">${esc(subtitulo)}</small>
-      </div>
-      <div class="item-hora">
-        ${hora}
-      </div>
-      <div class="item-prog">
-        ${prog}
-      </div>
+    <li class="item-plano ${feito ? 'feito' : ''}" data-chave="item-${esc(d.id)}" style="--cor:${corDe(d)}">
+      <button type="button" class="caixa" data-concluir="${esc(d.id)}" data-feito="${feito ? 1 : 0}" data-auto="${porTempo ? 1 : 0}" aria-pressed="${feito}" title="${feito ? 'Concluída. Clique para desfazer' : 'Marcar como concluída'}" aria-label="${feito ? 'Desfazer conclusão de' : 'Concluir'} ${nome}">${icone('check', { tamanho: 16 })}</button>
+      ${avatar(d, { tamanho: 42 })}
+      <div class="item-texto"><strong>${nome}</strong><small title="${esc(subtitulo)}">${esc(subtitulo)}</small></div>
+      <div class="item-quando">${quando}</div>
+      <div class="item-prog"><div><small>${progresso}</small><b>${pct}%</b></div>${barra(pct, d.cor)}</div>
       <div class="item-acoes">
-        <button class="btn-icone primario" data-estudar="${esc(d.id)}" title="Estudar agora (Pomodoro)" aria-label="Estudar ${esc(d.nome)}">${icone('play', { tamanho: 16 })}</button>
-        <button class="btn-icone" data-info="${esc(d.id)}" title="Editar informações" aria-label="Editar informações de ${esc(d.nome)}">${icone('lapis', { tamanho: 16 })}</button>
+        <button class="btn-icone" data-info="${esc(d.id)}" title="Editar informações" aria-label="Editar informações de ${nome}">${icone('lapis', { tamanho: 18 })}</button>
+        <button class="btn-icone destaque" data-estudar="${esc(d.id)}" title="Estudar agora (Pomodoro)" aria-label="Estudar ${nome}">${icone('play', { tamanho: 16 })}</button>
       </div>
     </li>`;
 }
 
-// ---------- cadastro ----------
-function cardCadastro() {
-  return `
-    <section class="card area-cta cta">
-      <div class="card-icone grande">${icone('capelo', { tamanho: 30 })}</div>
-      <div class="card-titulos">
-        <h2>Cadastre suas disciplinas</h2>
-        <p>Organize suas matérias, defina pesos e monte sua rotina.</p>
-      </div>
-      <a class="btn primario" href="#disciplinas">${icone('mais', { tamanho: 18 })} Adicionar disciplina</a>
-    </section>`;
+// ---------- foco ----------
+/** Disciplina sugerida para o próximo foco: a do timer, ou a primeira do dia ainda não concluída. */
+function disciplinaSugerida({ e, itens, estudado }) {
+  if (e.timer.disciplinaId && disciplinaPorId(e.timer.disciplinaId)) return e.timer.disciplinaId;
+  const pendente = itens.find((x) => (estudado.get(x.id) || 0) < x.minutos);
+  return pendente?.id ?? itens[0]?.id ?? e.disciplinas.find((d) => d.ativa)?.id ?? null;
 }
 
-// ---------- progresso semanal ----------
-function cardSemanal(e, plano, datas, hojeIdx) {
-  const estudados = datas.map((d) => minutosEstudados(e.sessoes, { de: d, ate: d }));
-  const planejados = plano.dias.map((dia) => dia.reduce((s, x) => s + x.minutos, 0));
-  const totalE = estudados.reduce((a, b) => a + b, 0);
-  const totalP = planejados.reduce((a, b) => a + b, 0);
-  const maxH = Math.max(1, Math.ceil(Math.max(...estudados, ...planejados) / 60));
-  const passo = maxH <= 5 ? 1 : maxH <= 10 ? 2 : Math.ceil(maxH / 5);
-  const topo = Math.ceil(maxH / passo) * passo;
-  const marcas = [];
-  for (let h = topo; h >= 0; h -= passo) marcas.push(h);
+function cardFoco(c) {
+  const { e, itens, indice, vData } = c;
+  const t = e.timer;
+  const meta = pomodorosEquivalentes(somar(itens), e.config.pomodoro);
+  const feitos = ciclosNaData(indice, vData);
+  const idSug = disciplinaSugerida(c);
+  const nome = idSug ? disciplinaPorId(idSug)?.nome : null;
+  const parado = t.status === 'parado';
+  const emPausa = t.fase !== 'foco' && !parado;
+  const { texto, fracao, rotulo } = lerRelogio();
+  const b = (acao, ic, txt, classe = '', off = false) =>
+    `<button class="btn ${classe}" data-hp="${acao}" ${off ? 'disabled' : ''}>${icone(ic, { tamanho: 16 })} ${txt}</button>`;
 
   return `
-    <section class="card area-semanal">
-      ${cabecalhoCard(
-        'grafico',
-        'Progresso semanal',
-        'Horas estudadas por dia (a faixa clara é o planejado).',
-        `<div class="pilula">Total: <strong>${formatarMinutos(totalE)}</strong> <span class="sutil">/ ${formatarMinutos(totalP)}</span></div>`,
-      )}
-      <div class="grafico">
-        <div class="eixo-y">${marcas.map((h) => `<span>${h} h</span>`).join('')}</div>
-        <div class="area-barras">
-          <div class="linhas-grade">${marcas.map(() => '<span></span>').join('')}</div>
-          ${datas
-            .map((_, i) => {
-              const folga = e.config.horasPorDia[i] <= 0;
-              const hP = (planejados[i] / 60 / topo) * 100;
-              const hE = (estudados[i] / 60 / topo) * 100;
-              return `
-              <div class="col ${i === hojeIdx ? 'hoje' : ''}" title="${NOMES_DIAS[i]}: ${formatarMinutos(estudados[i])} estudados de ${formatarMinutos(planejados[i])} planejados">
-                <div class="barras">
-                  <span class="planejado" style="height:${hP}%"></span>
-                  <span class="estudado" style="height:${hE}%">
-                    <em>${estudados[i] ? formatarMinutos(estudados[i]) : folga ? '–' : ''}</em>
-                  </span>
-                </div>
-                <small>${ABREV_DIAS[i]}</small>
-              </div>`;
-            })
-            .join('')}
+    <section class="card foco fase-${t.fase} ${t.status}">
+      ${topoCard('Foco', nome ? esc(nome) : 'Escolha uma disciplina para começar.')}
+      <div class="foco-corpo">
+        <div class="mostrador">${anel({ id: 'hp-anel', fracao, espessura: 7 })}
+          <div><strong id="hp-relogio">${texto}</strong><span id="hp-fase">${rotulo}</span></div>
         </div>
+        <div class="foco-meta"><strong>${feitos} de ${meta}</strong><span>ciclos ${vData === c.hoje ? 'hoje' : 'no dia'}</span></div>
+      </div>
+      ${trilhaCiclos(feitos, meta)}
+      <div class="foco-botoes">
+        ${
+          parado
+            ? b('iniciar', 'play', 'Iniciar foco', 'primario', !idSug)
+            : `${
+                t.status === 'pausado'
+                  ? b('retomar', 'play', 'Retomar', 'primario')
+                  : emPausa
+                    ? b('pular', 'pular', 'Pular pausa', 'primario')
+                    : b('pausar', 'pausa', 'Pausar', 'primario')
+              }${emPausa && t.status === 'rodando' ? b('pausar', 'pausa', 'Pausar') : ''}${b('encerrar', 'parar', 'Encerrar')}`
+        }
       </div>
     </section>`;
 }
 
 // ---------- disciplinas ----------
-function cardDisciplinas(e, plano, datas) {
+function cardDisciplinas({ e, plano, datas, indice }) {
   const ativas = e.disciplinas.filter((d) => d.ativa);
   return `
-    <section class="card area-discs">
-      ${cabecalhoCard(
-        'camadas',
-        'Disciplinas',
-        'Estudado / planejado na semana.',
-      )}
+    <section class="card">
+      ${topoCard('Disciplinas', 'Estudado e planejado na semana')}
       ${
         ativas.length
           ? `<ul class="lista-mini">${ativas
               .map((d) => {
-                const est = minutosEstudados(e.sessoes, { disciplinaId: d.id, de: datas[0], ate: datas[6] });
+                const est = minutosNasDatas(indice, datas, d.id);
                 const pla = minutosPlanejadosSemana(plano, d.id);
-                return `<li style="--cor:${esc(d.cor || 'var(--acento)')}">
-                  ${avatar(d, { tamanho: 26 })}<span class="nome">${esc(d.nome)}</span>
-                  <span class="pilula pequena">${
-                    d.modo === 'topicos'
-                      ? `${formatarMinutos(est)}${cotaPorEstudo(d) ? ` · ${formatarQtd(cotaPorEstudo(d).porEstudo)} ${esc(cotaPorEstudo(d).unidade)}/estudo` : ''}`
-                      : `${formatarMinutos(est)} / ${formatarMinutos(pla)}`
-                  }</span>
+                const cota = cotaPorEstudo(d);
+                const nDias = plano.dias.filter((dia) => dia.some((x) => x.id === d.id)).length;
+                const valor =
+                  d.modo === 'topicos'
+                    ? `${formatarMinutos(est)}${cota ? `, ${formatarQtd(cota.porEstudo * nDias)} ${esc(cota.unidade)}` : `, ${nDias}x`}`
+                    : `<b>${formatarMinutos(est)}</b> de ${formatarMinutos(pla)}`;
+                return `<li data-chave="mini-${esc(d.id)}">
+                  ${avatar(d, { tamanho: 30 })}
+                  <div><span class="nome">${esc(d.nome)}</span><small>${valor}</small>${d.modo === 'topicos' ? '' : barra(pla ? (est / pla) * 100 : 0, d.cor)}</div>
                 </li>`;
               })
               .join('')}</ul>`
           : '<p class="sutil">Nenhuma disciplina ativa.</p>'
       }
-      <footer class="card-rodape"><a class="link-seta pequeno" href="#disciplinas">Ver todas (${e.disciplinas.length}) ${icone('seta', { tamanho: 16 })}</a></footer>
+      <footer class="rodape-card"><a class="link" href="#disciplinas">Ver todas (${e.disciplinas.length})</a></footer>
     </section>`;
 }
 
-// ---------- pomodoro ----------
-/** Disciplina sugerida para o próximo foco: a do timer, ou a primeira de hoje ainda não concluída. */
-function disciplinaSugerida(e, itensHoje, estudadoHoje) {
-  if (e.timer.disciplinaId && disciplinaPorId(e.timer.disciplinaId)) return e.timer.disciplinaId;
-  const pendente = itensHoje.find((x) => (estudadoHoje.get(x.id) || 0) < x.minutos);
-  return pendente?.id ?? itensHoje[0]?.id ?? e.disciplinas.find((d) => d.ativa)?.id ?? null;
-}
-
-function cardPomodoro(e, itensHoje, hoje, pc, estudadoHoje) {
-  const t = e.timer;
-  const meta = pomodorosEquivalentes(itensHoje.reduce((s, x) => s + x.minutos, 0), pc);
-  const feitos = e.sessoes.filter((s) => s.data === hoje && s.concluida).length;
-  const pct = meta ? Math.min(100, Math.round((feitos / meta) * 100)) : 0;
-  const idSug = disciplinaSugerida(e, itensHoje, estudadoHoje);
-  const nome = idSug ? disciplinaPorId(idSug)?.nome : null;
-  const parado = t.status === 'parado';
-  const emPausa = t.fase !== 'foco' && !parado;
-
-  const primario = parado
-    ? `<button class="btn primario" data-hp="iniciar" ${idSug ? '' : 'disabled'}>${icone('play', { tamanho: 16 })} Iniciar</button>`
-    : t.status === 'pausado'
-      ? `<button class="btn primario" data-hp="retomar">${icone('play', { tamanho: 16 })} Retomar</button>`
-      : emPausa
-        ? `<button class="btn primario" data-hp="pular">${icone('pular', { tamanho: 16 })} Pular pausa</button>`
-        : `<button class="btn primario" disabled>${icone('play', { tamanho: 16 })} Focando</button>`;
-
-  return `
-    <section class="card area-pomo pomo-mini fase-${t.fase} ${parado ? 'parado' : ''}">
-      ${cabecalhoCard('timer', 'Pomodoro / Foco', nome ? `Próximo foco: <strong>${esc(nome)}</strong>` : 'Mantenha o foco e estude com ciclos.')}
-      <div class="pomo-corpo">
-        <div class="anel-pomo">
-          <svg viewBox="0 0 128 128" aria-hidden="true">
-            <circle class="trilha" cx="64" cy="64" r="${RAIO_ANEL}" />
-            <circle class="progresso" id="hp-anel" cx="64" cy="64" r="${RAIO_ANEL}" stroke-dasharray="${CIRC_ANEL}" stroke-dashoffset="0" />
-          </svg>
-          <div class="anel-texto"><strong id="hp-tempo">--:--</strong><span id="hp-fase">Foco</span></div>
-        </div>
-        <dl class="pomo-stats">
-          <div><dt>${icone('alvo', { tamanho: 18 })} Meta diária</dt><dd>${meta} ciclos</dd></div>
-          <div><dt>${icone('checkCirculo', { tamanho: 18 })} Concluídos</dt><dd>${feitos} ciclos</dd></div>
-          <div class="com-barra"><dt>${icone('grafico', { tamanho: 18 })} Progresso</dt><dd>${pct}%</dd>${barra(pct)}</div>
-        </dl>
-      </div>
-      <div class="pomo-botoes">
-        ${primario}
-        <button class="btn" data-hp="pausar" ${t.status === 'rodando' ? '' : 'disabled'}>${icone('pausa', { tamanho: 16 })} Pausar</button>
-        <button class="btn" data-hp="encerrar" ${parado ? 'disabled' : ''}>${icone('parar', { tamanho: 16 })} Encerrar</button>
-      </div>
-    </section>`;
-}
-
-// ---------- saldo e grade ----------
-function cardSaldo(saldo) {
-  const e = store.estado;
+// ---------- saldo ----------
+function cardSaldo(e, saldo) {
   const lista = [...saldo].map(([id, m]) => `<strong>${esc(disciplinaPorId(id)?.nome)}</strong> (${formatarMinutos(m)})`).join(', ');
   return `
-    <section class="card saldo">
-      ${cabecalhoCard('alerta', 'Saldo pendente da semana', `Não cumprido nos dias anteriores: ${lista}.`)}
-      <div class="acoes-linha">
-        <button class="btn primario" data-acao="redistribuir">Repassar para os próximos dias</button>
-        ${e.ajustes ? '<button class="btn" data-acao="desfazer-ajustes">Desfazer repasses</button>' : ''}
-      </div>
+    <section class="card saldo" data-chave="saldo">
+      ${topoCard(
+        'Ficou para trás nesta semana',
+        lista,
+        `<div class="acoes-linha">
+          ${e.ajustes ? '<button class="btn" data-acao="desfazer-ajustes">Desfazer repasses</button>' : ''}
+          <button class="btn primario" data-acao="redistribuir">Repassar para os próximos dias</button>
+        </div>`,
+      )}
     </section>`;
 }
 
-function cardRotinaSemana(plano, hojeIdx, e, vIdx) {
-  const ids = [];
-  plano.dias.forEach((dia) => dia.forEach((x) => !ids.includes(x.id) && ids.push(x.id)));
-  const ordem = e.disciplinas.filter((d) => ids.includes(d.id));
-  const classe = (i) => [i === hojeIdx ? 'hoje' : '', i === vIdx && i !== hojeIdx ? 'visto' : '', e.config.horasPorDia[i] <= 0 ? 'folga' : ''].join(' ');
-  const ordemHora = ordem.filter((d) => d.modo !== 'topicos');
-  const ordemTopico = ordem.filter((d) => d.modo === 'topicos');
-  const divisorGrade = (texto) => `<tr class="divisor-grade"><th colspan="9">${esc(texto)}</th></tr>`;
-  const linhaGrade = (d) => {
-    const cota = cotaPorEstudo(d);
-    const nDias = plano.dias.filter((dia) => dia.some((y) => y.id === d.id)).length;
-    const celula = (x) =>
-      x.topicos
-        ? cota
-          ? `${formatarQtd(cota.porEstudo)} ${esc(cota.unidade.slice(0, 3))}.`
-          : '✓'
-        : `${formatarMinutos(x.minutos)}${x.extra ? '<sup>+</sup>' : ''}`;
-    const total = d.modo === 'topicos'
-      ? cota
-        ? `${formatarQtd(cota.porEstudo * nDias)} ${esc(cota.unidade.slice(0, 3))}.`
-        : `${nDias}x`
-      : formatarMinutos(minutosPlanejadosSemana(plano, d.id));
-    return `<tr>
-      <th><span class="ponto" style="background:${esc(d.cor || 'var(--acento)')}"></span>${esc(d.nome)}</th>
-      ${plano.dias
-        .map((dia, i) => {
-          const x = dia.find((y) => y.id === d.id);
-          return `<td class="${classe(i)}">${x ? `<span class="celula" style="--cor:${esc(d.cor || 'var(--acento)')}">${celula(x)}</span>` : '<span class="sutil">—</span>'}</td>`;
-        })
-        .join('')}
-      <td><strong>${total}</strong></td>
-    </tr>`;
+// ---------- grade da semana ----------
+function cardSemana({ e, plano, hojeIdx, vIdx, datas, indice }) {
+  const previsto = plano.dias.reduce((s, dia) => s + somar(dia), 0);
+  const feito = minutosNasDatas(indice, datas);
+  const bloco = (x) => {
+    const d = disciplinaPorId(x.id);
+    const cota = x.topicos ? cotaPorEstudo(d) : null;
+    const valor = x.topicos ? (cota ? `${formatarQtd(cota.porEstudo)} ${esc(cota.unidade)}` : '') : formatarMinutos(x.minutos);
+    const extra = x.extra ? ` +${formatarMinutos(x.extra)}` : '';
+    return `<li class="${x.topicos ? 'topicos' : x.minutos >= 90 ? 'alto' : ''}" style="--cor:${corDe(d)};--min:${x.minutos}" title="${esc(d.nome)}: ${valor}${extra ? ` (${extra.trim()} de saldo)` : ''}">
+      <b>${esc(d.nome)}</b><small>${valor}${extra ? `<sup>${extra}</sup>` : ''}</small></li>`;
   };
-  const tabela = !ordem.length
-    ? '<p class="sutil">Sem disciplinas no cronograma.</p>'
-    : `<div class="tabela-rolagem">
-      <table class="grade">
-        <thead><tr><th>Disciplina</th>${ABREV_DIAS.map(
-          (n, i) => `<th class="${classe(i)} clicavel" data-dia="${i}" title="Ver o plano de ${NOMES_DIAS[i]}">${n}<small>${e.config.horasPorDia[i] > 0 ? formatarMinutos(e.config.horasPorDia[i] * 60) : 'folga'}</small></th>`,
-        ).join('')}<th>Semana</th></tr></thead>
-        <tbody>
-          ${ordemHora.length && ordemTopico.length ? divisorGrade('Por horas') : ''}
-          ${ordemHora.map(linhaGrade).join('')}
-          ${ordemTopico.length ? divisorGrade('Por páginas/tópicos (fora das horas do dia)') : ''}
-          ${ordemTopico.map(linhaGrade).join('')}
-        </tbody>
-      </table>
-    </div>`;
   return `
     <section class="card" id="semana">
-      ${cabecalhoCard(
-        'calendario',
+      ${topoCard(
         'Rotina da semana',
-        e.cronograma ? `Horas planejadas por dia · semente <code>${e.cronograma.semente}</code>` : 'Horas planejadas por dia',
-        `<button class="btn primario" data-acao="nova-semana">${icone('dado', { tamanho: 18 })} Gerar nova semana</button>`,
+        `${e.prefs?.mostrarProgressoSemanal !== false ? `${formatarMinutos(feito)} estudados de ${formatarMinutos(previsto)}` : `${formatarMinutos(previsto)} planejadas`}${e.cronograma ? `. Semente ${esc(e.cronograma.semente)}` : ''}`,
+        `<button class="btn" data-acao="nova-semana">${icone('dado', { tamanho: 18 })} Gerar nova semana</button>`,
       )}
-      ${tabela}
+      ${
+        plano.dias.some((d) => d.length)
+          ? `<div class="grade-semana">${plano.dias
+              .map(
+                (dia, i) => `<div class="coluna ${i === hojeIdx ? 'hoje' : ''} ${i === vIdx ? 'visto' : ''}">
+                  <button data-dia="${i}" title="Ver o plano de ${NOMES_DIAS[i]}"><b>${ABREV_DIAS[i]}</b><span>${e.config.horasPorDia[i] > 0 ? formatarMinutos(e.config.horasPorDia[i] * 60) : 'folga'}</span></button>
+                  <ul>${dia.map(bloco).join('')}</ul>
+                </div>`,
+              )
+              .join('')}</div>`
+          : '<p class="sutil">Sem disciplinas no cronograma.</p>'
+      }
     </section>`;
 }
 
 // ---------- eventos ----------
-function ligarEventos(raiz, { e, plano, saldo, hojeIdx, semana, vIdx, vData, hoje }) {
-  raiz.querySelectorAll('[data-dia]').forEach((b) =>
-    b.addEventListener('click', () => {
-      const i = Number(b.dataset.dia);
-      if (i < 0 || i > 6) return;
-      visto = i === hojeIdx ? null : { semana, idx: i };
-      renderHoje(raiz);
-      raiz.querySelector('.area-plano')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }),
-  );
-  const dataAlvo = vData !== hoje ? vData : null;
-  raiz.querySelectorAll('[data-acao="nova-semana"]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      if (!e.disciplinas.some((d) => d.ativa)) return toast('Cadastre ao menos uma disciplina ativa.', 'erro');
-      if (e.cronograma && !(await confirmar('Sortear uma nova distribuição para a semana? A atual será substituída.', { ok: 'Gerar' }))) return;
-      gerarCronograma();
-      toast('Nova semana gerada!', 'sucesso');
-    }),
-  );
-  raiz.querySelector('[data-acao="ver-semana"]')?.addEventListener('click', (ev) => {
-    ev.preventDefault();
-    raiz.querySelector('#semana')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-  raiz.querySelector('[data-acao="regenerar"]')?.addEventListener('click', () => {
-    gerarCronograma(e.cronograma?.semente);
-    toast('Cronograma regenerado.');
-  });
-  raiz.querySelectorAll('[data-estudar]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      if (await C.iniciarFoco(b.dataset.estudar, { dataAlvo })) {
-        if (dataAlvo) toast(`O tempo deste foco vai contar para ${rotuloDia(vIdx, hojeIdx)}.`);
-        location.hash = '#pomodoro';
-      }
-    }),
-  );
-  raiz.querySelector('[data-acao="sortear-proxima"]')?.addEventListener('click', () => {
-    const pendentes = pendentesDoDia(e, plano.dias[vIdx], minutosPorDisciplinaNaData(e.sessoes, vData), vData);
-    sorteadas.set(vData, sortearProxima(pendentes, sorteadas.get(vData)));
-    renderHoje(raiz);
-  });
-  raiz.querySelectorAll('[data-concluir]').forEach((b) =>
-    b.addEventListener('click', () => {
-      const id = b.dataset.concluir;
-      const novo = b.dataset.feito !== '1';
-      const igualAoAuto = novo === (b.dataset.auto === '1');
-      store.atualizar((s) => {
-        s.conclusoes = s.conclusoes || {};
-        const dia = (s.conclusoes[vData] = s.conclusoes[vData] || {});
-        if (igualAoAuto) delete dia[id];
-        else dia[id] = novo;
-        if (!Object.keys(dia).length) delete s.conclusoes[vData];
-      });
-      toast(novo ? 'Atividade marcada como concluída.' : 'Conclusão desfeita.', novo ? 'sucesso' : undefined);
-    }),
-  );
-  raiz.querySelectorAll('[data-info]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      const d = disciplinaPorId(b.dataset.info);
-      const novo = await pedirTexto(`Informações — ${d.nome}`, d.informacoes, { ajuda: 'Livro, página atual, capítulo, links…' });
-      if (novo !== null) store.atualizar((s) => (s.disciplinas.find((x) => x.id === d.id).informacoes = novo));
-    }),
-  );
+export function ligarHoje(raiz) {
+  const redesenhar = () => renderHoje(raiz);
 
-  const acoesPomo = {
+  ao(raiz, 'click', '[data-dia]', (b) => {
+    const { hojeIdx, vIdx, semana } = contexto();
+    const i = Number(b.dataset.dia);
+    if (i !== vIdx) {
+      direcao = i > vIdx ? 'da-direita' : 'da-esquerda';
+      visto = i === hojeIdx ? null : { semana, idx: i };
+      redesenhar();
+    }
+    raiz.querySelector('.plano')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+
+  ao(raiz, 'click', '[data-estudar]', async (b) => {
+    const { vData, hoje, vIdx, hojeIdx } = contexto();
+    const dataAlvo = vData !== hoje ? vData : null;
+    if (await C.iniciarFoco(b.dataset.estudar, { dataAlvo })) {
+      if (dataAlvo) toast(`O tempo deste foco vai contar para ${rotuloDia(vIdx, hojeIdx)}.`);
+      location.hash = '#pomodoro';
+    }
+  });
+
+  ao(raiz, 'click', '[data-concluir]', (b) => {
+    const { vData } = contexto();
+    const id = b.dataset.concluir;
+    const novo = b.dataset.feito !== '1';
+    const igualAoAuto = novo === (b.dataset.auto === '1');
+    store.atualizar((s) => {
+      s.conclusoes = s.conclusoes || {};
+      const dia = (s.conclusoes[vData] = s.conclusoes[vData] || {});
+      if (igualAoAuto) delete dia[id];
+      else dia[id] = novo;
+      if (!Object.keys(dia).length) delete s.conclusoes[vData];
+    });
+    toast(novo ? 'Atividade marcada como concluída.' : 'Conclusão desfeita.', novo ? 'sucesso' : undefined);
+  });
+
+  ao(raiz, 'click', '[data-info]', async (b) => {
+    const d = disciplinaPorId(b.dataset.info);
+    const novo = await pedirTexto(`Informações de ${d.nome}`, d.informacoes, { ajuda: 'Livro, página atual, capítulo, links…' });
+    if (novo !== null) store.atualizar((s) => (s.disciplinas.find((x) => x.id === d.id).informacoes = novo));
+  });
+
+  const focos = {
     iniciar: () => {
-      const id = disciplinaSugerida(e, plano.dias[vIdx], minutosPorDisciplinaNaData(e.sessoes, vData));
-      C.iniciarFoco(id, { dataAlvo });
+      const c = contexto();
+      C.iniciarFoco(disciplinaSugerida(c), { dataAlvo: c.vData !== c.hoje ? c.vData : null });
     },
     retomar: C.retomar,
     pausar: C.pausar,
     pular: C.pularPausa,
     encerrar: () => C.encerrar(),
   };
-  raiz.querySelectorAll('[data-hp]').forEach((b) => b.addEventListener('click', () => acoesPomo[b.dataset.hp]()));
+  ao(raiz, 'click', '[data-hp]', (b) => focos[b.dataset.hp]());
 
-  raiz.querySelector('[data-acao="redistribuir"]')?.addEventListener('click', () => {
-    const { extras, naoDistribuidas } = redistribuirSaldo(
-      saldo,
-      plano,
-      hojeIdx,
-      e.config.granularidadeMin,
-      e.ajustes?.semana === semana ? e.ajustes.extras : null,
-    );
-    store.atualizar((s) => (s.ajustes = { semana, extras }));
-    toast(
-      naoDistribuidas.length
-        ? `Saldo repassado. Sem dias restantes para: ${naoDistribuidas.map((id) => disciplinaPorId(id)?.nome).join(', ')}.`
-        : 'Saldo repassado para os próximos dias.',
-      'sucesso',
-    );
-  });
-  raiz.querySelector('[data-acao="desfazer-ajustes"]')?.addEventListener('click', () => {
-    store.atualizar((s) => (s.ajustes = null));
-  });
+  const acoes = {
+    'nova-semana': async () => {
+      const { e } = contexto();
+      if (!e.disciplinas.some((d) => d.ativa)) return toast('Cadastre ao menos uma disciplina ativa.', 'erro');
+      if (e.cronograma && !(await confirmar('Sortear uma nova distribuição para a semana? A atual será substituída.', { titulo: 'Gerar nova semana', ok: 'Gerar' }))) return;
+      gerarCronograma();
+      toast('Nova semana gerada!', 'sucesso');
+    },
+    'ver-semana': (ev) => {
+      ev.preventDefault();
+      raiz.querySelector('#semana')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    regenerar: () => {
+      gerarCronograma(store.estado.cronograma?.semente);
+      toast('Cronograma regenerado.');
+    },
+    'sortear-proxima': () => {
+      const c = contexto();
+      sorteadas.set(c.vData, sortearProxima(pendentesDoDia(c), sorteadas.get(c.vData)));
+      redesenhar();
+    },
+    redistribuir: () => {
+      const c = contexto();
+      const { e, plano, hojeIdx, semana } = c;
+      const { extras, naoDistribuidas } = redistribuirSaldo(
+        saldoDaSemana(c),
+        plano,
+        hojeIdx,
+        e.config.granularidadeMin,
+        e.ajustes?.semana === semana ? e.ajustes.extras : null,
+      );
+      store.atualizar((s) => (s.ajustes = { semana, extras }));
+      toast(
+        naoDistribuidas.length
+          ? `Saldo repassado. Sem dias restantes para: ${naoDistribuidas.map((id) => disciplinaPorId(id)?.nome).join(', ')}.`
+          : 'Saldo repassado para os próximos dias.',
+        'sucesso',
+      );
+    },
+    'desfazer-ajustes': () => store.atualizar((s) => (s.ajustes = null)),
+  };
+  ao(raiz, 'click', '[data-acao]', (b, ev) => acoes[b.dataset.acao]?.(ev));
 }

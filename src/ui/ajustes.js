@@ -1,7 +1,9 @@
 // Aba "Ajustes": menu lateral de seções; as alterações ficam num rascunho até "Salvar alterações".
 import { store, gerarCronograma, hojeInfo } from './store.js';
 import { esc, confirmar, toast, tocarAlerta, prepararAudio, notificar, pedirPermissaoNotificacao } from './dom.js';
+import { pintar, ao } from './pintar.js';
 import { icone } from './icones.js';
+import { topoPagina, alerta } from './componentes.js';
 import { NOMES_DIAS } from '../logic/datas.js';
 import { validarConfig } from '../logic/validacao.js';
 import { estadoInicial, configPadrao, prefsPadrao, normalizarPrefs } from '../logic/estado.js';
@@ -18,10 +20,12 @@ const SECOES = [
   ['dados', 'Dados e backup', 'banco'],
   ['sobre', 'Sobre', 'info'],
 ];
-const VERSAO_APP = '1.1.0';
+const VERSAO_APP = '2.0.0'; // igual à do package.json
 
 let secao = 'geral';
 let rascunho = null; // { config, prefs, tema }
+let origem = null; // estado de onde o rascunho saiu (trocar de cronograma ou importar descarta o rascunho)
+let mensagens = '';
 
 const copiar = (o) => JSON.parse(JSON.stringify(o));
 function novoRascunho() {
@@ -33,43 +37,35 @@ function sujo() {
 }
 
 export function renderAjustes(raiz) {
-  if (!rascunho || !sujo()) rascunho = novoRascunho();
-  const [, titulo, ic] = SECOES.find((s) => s[0] === secao);
+  if (origem !== store.estado || !sujo()) rascunho = novoRascunho();
+  origem = store.estado;
+  const [, titulo] = SECOES.find((s) => s[0] === secao);
   const semRodape = ['dados', 'sobre'].includes(secao);
 
-  raiz.innerHTML = `
+  pintar(
+    raiz,
+    `${topoPagina('Ajustes', 'Deixe o app do seu jeito.')}
     <div class="ajustes">
-      <aside class="card ajustes-menu">
-        <h2>Ajustes</h2>
-        <p class="sutil">Personalize sua experiência de estudos.</p>
-        <nav>
-          ${SECOES.map(
-            ([id, rot, i]) =>
-              `<button class="${id === secao ? 'ativo' : ''}" data-secao="${id}">${icone(i, { tamanho: 20 })}<span>${rot}</span>${icone('chevron', { tamanho: 16, classe: 'seta-menu' })}</button>`,
-          ).join('')}
-        </nav>
-        ${ilustracao()}
-      </aside>
-
-      <section class="card ajustes-conteudo">
-        <header class="ajustes-cabecalho">
-          <div class="card-icone">${icone(ic, { tamanho: 24 })}</div>
-          <div class="card-titulos"><h2>${titulo}</h2><p>${subtitulo(secao)}</p></div>
+      <nav class="ajustes-menu" aria-label="Seções dos ajustes">
+        ${SECOES.map(([id, rot, ic]) => `<button class="${id === secao ? 'ativo' : ''}" data-secao="${id}" ${id === secao ? 'aria-current="true"' : ''}>${icone(ic, { tamanho: 20 })}<span>${rot}</span></button>`).join('')}
+      </nav>
+      <section class="card" data-chave="secao-${secao}">
+        <header class="topo-card">
+          <div><h2>${titulo}</h2><p>${subtitulo(secao)}</p></div>
           ${
             semRodape
               ? ''
-              : `<div class="ajustes-botoes">
-                  <button class="btn" data-acao="restaurar">${icone('restaurar', { tamanho: 18 })} Restaurar padrões</button>
-                  <button class="btn primario" data-acao="salvar" ${sujo() ? '' : 'disabled'}>${icone('check', { tamanho: 18 })} Salvar alterações</button>
+              : `<div class="acoes-linha">
+                  <button class="btn" data-acao="restaurar">Restaurar padrões</button>
+                  <button class="btn primario" data-acao="salvar" ${sujo() ? '' : 'disabled'}>Salvar alterações</button>
                 </div>`
           }
         </header>
-        <div id="msgs-ajustes"></div>
-        <div class="ajustes-corpo">${corpo(secao)}</div>
+        <div aria-live="polite">${mensagens}</div>
+        ${corpo(secao)}
       </section>
-    </div>`;
-
-  ligar(raiz);
+    </div>`,
+  );
 }
 
 function subtitulo(s) {
@@ -86,9 +82,9 @@ function subtitulo(s) {
 
 // ---------- blocos reutilizáveis ----------
 function bloco(ic, titulo, desc, conteudo) {
-  return `<div class="bloco-ajuste">
-    <div class="bloco-cabecalho">${icone(ic, { tamanho: 22 })}<div><h3>${titulo}</h3>${desc ? `<p>${desc}</p>` : ''}</div></div>
-    <div class="bloco-corpo">${conteudo}</div>
+  return `<div class="ajuste">
+    <div class="ajuste-titulo"><h3>${icone(ic, { tamanho: 20 })} ${titulo}</h3>${desc ? `<p>${desc}</p>` : ''}</div>
+    <div>${conteudo}</div>
   </div>`;
 }
 function interruptor(campo, valor, titulo, desc) {
@@ -124,8 +120,8 @@ function corpo(s) {
           'alvo',
           'Metas na aba Hoje',
           'Escolha quais indicadores de progresso aparecem no painel.',
-          interruptor('prefs.mostrarProgressoDia', p.mostrarProgressoDia, 'Mostrar progresso do dia', 'Porcentagem no card “Plano de hoje”.') +
-            interruptor('prefs.mostrarProgressoSemanal', p.mostrarProgressoSemanal, 'Mostrar progresso semanal', 'Card com as horas estudadas na semana.') +
+          interruptor('prefs.mostrarProgressoDia', p.mostrarProgressoDia, 'Mostrar progresso do dia', 'Porcentagem no plano de hoje.') +
+            interruptor('prefs.mostrarProgressoSemanal', p.mostrarProgressoSemanal, 'Mostrar progresso semanal', 'Horas estudadas em cada dia, no topo da aba Hoje.') +
             interruptor('prefs.sugerirProxima', p.sugerirProxima, 'Sugerir a próxima matéria', 'Sorteia uma matéria pendente do dia para você não estudar sempre na mesma ordem.'),
         ),
         bloco(
@@ -149,7 +145,7 @@ function corpo(s) {
         bloco(
           'info',
           'Testar',
-          `Permissão de notificação: <span class="selo-status ${perm === 'granted' ? 'ok' : perm === 'denied' ? 'perigo' : 'neutro'}">${textoPerm}</span>`,
+          `Permissão de notificação: <span class="selo ${perm === 'granted' ? 'ok' : perm === 'denied' ? 'perigo' : ''}">${textoPerm}</span>`,
           `<div class="acoes-linha">
             <button class="btn" data-acao="testar-som">${icone('play', { tamanho: 16 })} Testar som</button>
             <button class="btn" data-acao="testar-notif">${icone('sino', { tamanho: 16 })} Testar notificação</button>
@@ -175,7 +171,7 @@ function corpo(s) {
         bloco(
           'calendario',
           'Horas disponíveis por dia',
-          `Use 0 para folga — nenhuma disciplina é alocada nesse dia. Total: <strong id="total-semana">${total}h</strong> por semana.`,
+          `Use 0 para folga: nenhuma disciplina é alocada nesse dia. Total: <strong id="total-semana">${total}h</strong> por semana.`,
           `<div class="dias-horas">${NOMES_DIAS.map((n, i) => numero(`config.horasPorDia.${i}`, c.horasPorDia[i], n, { min: 0, max: 24, step: 0.25, sufixo: 'h' })).join('')}</div>`,
         ),
         bloco(
@@ -243,27 +239,10 @@ function corpo(s) {
         `Versão ${VERSAO_APP}`,
         `<p>Organizador semanal de estudos: distribui as disciplinas pela semana conforme os pesos, calcula as horas de cada dia e acompanha seu tempo com Pomodoro.</p>
          <p class="sutil">${window.desktop ? 'Os dados ficam na pasta do aplicativo no seu computador (use “Abrir pasta de dados” em Dados e backup).' : 'Os dados ficam salvos neste navegador.'} Nada é enviado para a internet.</p>
-         <p class="sutil pequeno">Atalhos: Ctrl+1…5 trocam de aba · Ctrl+, abre os Ajustes · Esc sai do modo foco.</p>`,
+         <p class="sutil pequeno">Atalhos: Ctrl+1 a Ctrl+6 trocam de aba, Ctrl+vírgula abre os Ajustes e Esc sai do modo foco.</p>`,
       );
   }
   return '';
-}
-
-function ilustracao() {
-  return `<svg class="ilustracao" viewBox="0 0 220 130" aria-hidden="true">
-    <ellipse cx="110" cy="118" rx="95" ry="8" fill="var(--trilha)" />
-    <rect x="30" y="92" width="100" height="18" rx="3" fill="#2f6bf0" />
-    <rect x="30" y="92" width="100" height="4" fill="#7fb2ff" opacity=".6" />
-    <rect x="38" y="74" width="88" height="18" rx="3" fill="#e8590c" />
-    <rect x="38" y="74" width="88" height="4" fill="#ffb37a" opacity=".6" />
-    <rect x="34" y="56" width="92" height="18" rx="3" fill="#2f9e44" />
-    <rect x="34" y="56" width="92" height="4" fill="#8ce99a" opacity=".6" />
-    <rect x="112" y="56" width="5" height="54" fill="#fff" opacity=".18" />
-    <path d="M150 70h36v30a14 14 0 0 1-14 14h-8a14 14 0 0 1-14-14V70Z" fill="var(--superficie-2)" stroke="var(--sutil)" stroke-width="2" />
-    <path d="M186 78h5a8 8 0 0 1 0 16h-5" fill="none" stroke="var(--sutil)" stroke-width="2" />
-    <path d="M160 60c0-6 5-6 5-12M172 60c0-6 5-6 5-12" fill="none" stroke="var(--acento-2)" stroke-width="2" stroke-linecap="round" opacity=".7" />
-    <path d="M70 40l6-14 6 14 14 6-14 6-6 14-6-14-14-6Z" fill="#f59f00" opacity=".85" transform="scale(.6) translate(150 -10)" />
-  </svg>`;
 }
 
 // ---------- eventos ----------
@@ -274,124 +253,122 @@ function definir(caminho, valor) {
   alvo[partes.at(-1)] = valor;
 }
 
-function ligar(raiz) {
-  raiz.querySelectorAll('[data-secao]').forEach((b) =>
-    b.addEventListener('click', () => {
-      secao = b.dataset.secao;
-      renderAjustes(raiz);
-    }),
-  );
+export function ligarAjustes(raiz) {
+  const redesenhar = () => renderAjustes(raiz);
 
-  const botaoSalvar = raiz.querySelector('[data-acao="salvar"]');
-  raiz.querySelectorAll('[data-campo]').forEach((el) => {
-    const evento = el.type === 'checkbox' || el.type === 'radio' || el.tagName === 'SELECT' ? 'change' : 'input';
-    el.addEventListener(evento, () => {
-      let v;
-      if (el.type === 'checkbox') v = el.checked;
-      else if (el.type === 'number' || el.dataset.tipo === 'numero') v = Number(String(el.value).replace(',', '.')) || 0;
-      else v = el.value;
-      definir(el.dataset.campo, v);
-      if (el.dataset.campo === 'tema') aplicarTema(rascunho.tema); // pré-visualiza
-      const total = raiz.querySelector('#total-semana');
-      if (total) total.textContent = `${rascunho.config.horasPorDia.reduce((a, b) => a + Number(b), 0)}h`;
-      if (botaoSalvar) botaoSalvar.disabled = !sujo();
-    });
+  ao(raiz, 'click', '[data-secao]', (b) => {
+    secao = b.dataset.secao;
+    mensagens = '';
+    redesenhar();
   });
 
-  botaoSalvar?.addEventListener('click', () => salvar(raiz));
-
-  raiz.querySelector('[data-acao="restaurar"]')?.addEventListener('click', () => {
-    const cp = configPadrao();
-    if (secao === 'geral') rascunho.prefs = prefsPadrao();
-    else if (secao === 'notificacoes') Object.assign(rascunho.config.pomodoro, { som: cp.pomodoro.som, notificacao: cp.pomodoro.notificacao });
-    else if (secao === 'pomodoro') {
-      const { som, notificacao } = rascunho.config.pomodoro;
-      rascunho.config.pomodoro = { ...cp.pomodoro, som, notificacao };
-    } else if (secao === 'rotina') Object.assign(rascunho.config, { horasPorDia: cp.horasPorDia, granularidadeMin: cp.granularidadeMin, minimoMin: cp.minimoMin, horarioInicio: cp.horarioInicio });
-    else if (secao === 'aparencia') {
-      rascunho.tema = 'auto';
-      aplicarTema('auto');
-    }
-    renderAjustes(raiz);
-    toast('Padrões restaurados nesta seção. Clique em “Salvar alterações” para aplicar.');
+  ao(raiz, 'input', '[data-campo]', (el) => {
+    let v;
+    if (el.type === 'checkbox') v = el.checked;
+    else if (el.type === 'number' || el.dataset.tipo === 'numero') v = Number(String(el.value).replace(',', '.')) || 0;
+    else v = el.value;
+    definir(el.dataset.campo, v);
+    if (el.dataset.campo === 'tema') aplicarTema(rascunho.tema); // pré-visualiza
+    // Só o que depende do rascunho muda; os campos não são redesenhados enquanto se digita.
+    const total = raiz.querySelector('#total-semana');
+    if (total) total.textContent = `${rascunho.config.horasPorDia.reduce((a, b) => a + Number(b), 0)}h`;
+    const salvar = raiz.querySelector('[data-acao="salvar"]');
+    if (salvar) salvar.disabled = !sujo();
   });
 
-  raiz.querySelector('[data-acao="testar-som"]')?.addEventListener('click', () => {
-    prepararAudio();
-    tocarAlerta();
-  });
-  raiz.querySelector('[data-acao="testar-notif"]')?.addEventListener('click', async () => {
-    const p = await pedirPermissaoNotificacao();
-    if (p === 'granted') notificar('Rotina de Estudos', 'As notificações estão funcionando. 🍅');
-    else toast(p === 'denied' ? 'As notificações estão bloqueadas.' : 'Notificações indisponíveis.', 'erro');
-    renderAjustes(raiz);
-  });
-
-  raiz.querySelector('[data-acao="exportar"]')?.addEventListener('click', () => {
-    baixarArquivo(`rotina-estudos-${hojeInfo().hoje}.json`, exportarJSON(store.estado), 'application/json');
-  });
-  raiz.querySelector('[data-acao="csv"]')?.addEventListener('click', () => {
-    const e = store.estado;
-    const nomes = new Map(e.disciplinas.map((d) => [d.id, d.nome]));
-    const ord = [...e.sessoes].sort((a, b) => (b.inicio || b.data).localeCompare(a.inicio || a.data));
-    baixarArquivo(`sessoes-${hojeInfo().hoje}.csv`, '﻿' + sessoesParaCSV(ord, nomes), 'text/csv;charset=utf-8');
-  });
-  raiz.querySelector('#importar')?.addEventListener('change', async (ev) => {
-    const arquivo = ev.target.files[0];
-    ev.target.value = '';
+  ao(raiz, 'change', '#importar', async (campo) => {
+    const arquivo = campo.files[0];
+    campo.value = '';
     if (!arquivo) return;
     try {
       const novo = importarJSON(await arquivo.text());
       const ok = await confirmar(
         `Importar ${novo.disciplinas.length} disciplina(s) e ${novo.sessoes.length} sessão(ões)? Os dados atuais serão substituídos.`,
-        { ok: 'Importar', perigo: true },
+        { titulo: 'Importar dados', ok: 'Importar', perigo: true },
       );
       if (!ok) return;
-      rascunho = null;
       store.substituir(novo);
-      aplicarTema();
       toast('Dados importados.', 'sucesso');
     } catch (err) {
       toast(err.message, 'erro');
     }
   });
-  raiz.querySelector('[data-acao="pasta"]')?.addEventListener('click', () => window.desktop.abrirPastaDados());
-  raiz.querySelector('[data-acao="zerar"]')?.addEventListener('click', async () => {
-    const ok = await confirmar('Apagar TODAS as disciplinas, sessões e configurações? Isso não pode ser desfeito (exporte um backup antes).', {
-      titulo: 'Apagar tudo',
-      ok: 'Apagar tudo',
-      perigo: true,
-    });
-    if (!ok) return;
-    rascunho = null;
-    store.substituir(estadoInicial());
-    aplicarTema();
-    toast('Dados apagados.');
-  });
+
+  const acoes = {
+    salvar: () => salvar(raiz),
+    restaurar: () => {
+      restaurarPadroes();
+      mensagens = '';
+      redesenhar();
+      toast('Padrões restaurados nesta seção. Clique em “Salvar alterações” para aplicar.');
+    },
+    'testar-som': () => {
+      prepararAudio();
+      tocarAlerta();
+    },
+    'testar-notif': async () => {
+      const p = await pedirPermissaoNotificacao();
+      if (p === 'granted') notificar('Rotina de Estudos', 'As notificações estão funcionando. 🍅');
+      else toast(p === 'denied' ? 'As notificações estão bloqueadas.' : 'Notificações indisponíveis.', 'erro');
+      redesenhar();
+    },
+    exportar: () => baixarArquivo(`rotina-estudos-${hojeInfo().hoje}.json`, exportarJSON(store.estado), 'application/json'),
+    csv: () => {
+      const e = store.estado;
+      const nomes = new Map(e.disciplinas.map((d) => [d.id, d.nome]));
+      const ord = [...e.sessoes].sort((a, b) => (b.inicio || b.data).localeCompare(a.inicio || a.data));
+      baixarArquivo(`sessoes-${hojeInfo().hoje}.csv`, '\ufeff' + sessoesParaCSV(ord, nomes), 'text/csv;charset=utf-8');
+    },
+    pasta: () => window.desktop.abrirPastaDados(),
+    zerar: async () => {
+      const ok = await confirmar('Apagar TODAS as disciplinas, sessões e configurações? Isso não pode ser desfeito (exporte um backup antes).', {
+        titulo: 'Apagar tudo',
+        ok: 'Apagar tudo',
+        perigo: true,
+      });
+      if (!ok) return;
+      store.substituir(estadoInicial());
+      toast('Dados apagados.');
+    },
+  };
+  ao(raiz, 'click', '[data-acao]', (b) => acoes[b.dataset.acao]?.());
+}
+
+function restaurarPadroes() {
+  const cp = configPadrao();
+  const { config } = rascunho;
+  if (secao === 'geral') rascunho.prefs = prefsPadrao();
+  else if (secao === 'notificacoes') Object.assign(config.pomodoro, { som: cp.pomodoro.som, notificacao: cp.pomodoro.notificacao });
+  else if (secao === 'pomodoro') {
+    const { som, notificacao } = config.pomodoro;
+    config.pomodoro = { ...cp.pomodoro, som, notificacao };
+  } else if (secao === 'rotina') {
+    const { horasPorDia, granularidadeMin, minimoMin, horarioInicio } = cp;
+    Object.assign(config, { horasPorDia, granularidadeMin, minimoMin, horarioInicio });
+  } else if (secao === 'aparencia') {
+    rascunho.tema = 'auto';
+    aplicarTema('auto');
+  }
 }
 
 async function salvar(raiz) {
   const e = store.estado;
   const nova = rascunho.config;
   const v = validarConfig(nova);
-  const msgs = raiz.querySelector('#msgs-ajustes');
-  msgs.innerHTML = [
-    ...v.erros.map((m) => `<div class="alerta erro">${icone('alertaCirculo', { tamanho: 16 })}<span>${esc(m)}</span></div>`),
-    ...v.avisos.map((m) => `<div class="alerta">${icone('alerta', { tamanho: 16 })}<span>${esc(m)}</span></div>`),
-  ].join('');
-  if (!v.ok) return;
+  mensagens = [...v.erros.map((m) => alerta(esc(m), { ic: 'alertaCirculo', classe: 'erro' })), ...v.avisos.map((m) => alerta(esc(m)))].join('');
+  if (!v.ok) return renderAjustes(raiz);
   const folgasMudaram = e.config.horasPorDia.some((h, i) => h > 0 !== nova.horasPorDia[i] > 0);
+  const pediuNotificacao = nova.pomodoro.notificacao && !e.config.pomodoro.notificacao;
   const pomodoroMudou = JSON.stringify(e.config.pomodoro) !== JSON.stringify(nova.pomodoro);
   const { prefs, tema } = rascunho;
+  rascunho = null; // o rascunho virou o estado salvo
   store.atualizar((s) => {
     s.config = copiar(nova);
     s.prefs = normalizarPrefs(prefs);
     s.tema = tema;
     if (pomodoroMudou && s.timer.status === 'parado') s.timer = { ...timerInicial(s.timer.disciplinaId), ciclos: s.timer.ciclos };
   });
-  rascunho = null;
-  aplicarTema();
-  if (nova.pomodoro.notificacao && !e.config.pomodoro.notificacao) pedirPermissaoNotificacao();
+  if (pediuNotificacao) pedirPermissaoNotificacao();
   toast('Alterações salvas.', 'sucesso');
   if (folgasMudaram && store.estado.cronograma) {
     const ok = await confirmar('Os dias de folga mudaram. Regenerar o cronograma da semana?', { ok: 'Regenerar', cancelar: 'Depois' });
@@ -399,17 +376,26 @@ async function salvar(raiz) {
   }
 }
 
+let temaAplicado = null;
 export function aplicarTema(t = store.estado?.tema ?? 'auto') {
+  if (t === temaAplicado) return;
+  temaAplicado = t;
   if (t === 'auto') document.documentElement.removeAttribute('data-tema');
   else document.documentElement.setAttribute('data-tema', t);
   // App desktop: botões nativos da janela acompanham o tema.
   if (window.desktop) {
-    const css = getComputedStyle(document.documentElement);
+    const css = getComputedStyle(document.documentElement); // a faixa do topo usa a cor do fundo
     window.desktop.definirBarra(css.getPropertyValue('--fundo').trim(), css.getPropertyValue('--texto').trim());
   }
 }
-window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => aplicarTema(rascunho?.tema));
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  const t = temaAplicado;
+  temaAplicado = null; // o tema automático mudou de cara: reaplica na barra da janela
+  if (t) aplicarTema(t);
+});
 // Ao sair dos Ajustes sem salvar, desfaz a pré-visualização do tema.
 window.addEventListener('hashchange', () => {
-  if (location.hash !== '#ajustes') aplicarTema();
+  if (location.hash === '#ajustes') return;
+  mensagens = '';
+  aplicarTema();
 });

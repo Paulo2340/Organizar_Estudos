@@ -27,7 +27,7 @@ function corEm(x, y) {
   // fundo: quadrado arredondado com degradê
   if (!roundedRect(x, y, 16, 16, 496, 496, 110)) return null;
   const g = (x + y) / (2 * N);
-  const a = hex('#5b86ff'), b = hex('#3550c8');
+  const a = hex('#2f7d5a'), b = hex('#173f30');
   let cor = a.map((v, i) => v + (b[i] - v) * g);
 
   // sombra do livro
@@ -39,20 +39,20 @@ function corEm(x, y) {
     // linhas de texto
     const linha = (y - 205) % 30;
     const xi = esq ? [130, 232] : [282, 384];
-    if (y > 200 && y < 335 && linha >= 0 && linha < 7 && x > xi[0] && x < xi[1]) cor = hex('#c9d4ff');
+    if (y > 200 && y < 335 && linha >= 0 && linha < 7 && x > xi[0] && x < xi[1]) cor = hex('#bcd3c6');
   }
   // lombada
-  if (x >= 250 && x <= 262 && y >= 180 && y <= 370) cor = hex('#e6ebff');
+  if (x >= 250 && x <= 262 && y >= 180 && y <= 370) cor = hex('#dfeae3');
 
   // pomodoro (tomate) no canto
   const tx = 372, ty = 150, tr = 64;
   if ((x - tx) ** 2 + ((y - ty) * 1.08) ** 2 <= tr * tr) {
-    cor = hex('#ff5a4e');
+    cor = hex('#ff6b57');
     if ((x - (tx - 22)) ** 2 + (y - (ty - 20)) ** 2 <= 14 ** 2) cor = hex('#ff8a7f'); // brilho
   }
   // folhas
   const folha = (fx, fy, rx, ry) => ((x - fx) / rx) ** 2 + ((y - fy) / ry) ** 2 <= 1;
-  if (folha(tx - 16, ty - 60, 20, 9) || folha(tx + 16, ty - 60, 20, 9) || folha(tx, ty - 66, 7, 14)) cor = hex('#2fb35a');
+  if (folha(tx - 16, ty - 60, 20, 9) || folha(tx + 16, ty - 60, 20, 9) || folha(tx, ty - 66, 7, 14)) cor = hex('#f3d36b');
   return cor;
 }
 

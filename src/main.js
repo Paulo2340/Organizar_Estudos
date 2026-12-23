@@ -1,51 +1,52 @@
 // Ponto de entrada: navegação por abas (hash) e laço do timer.
 import { store } from './ui/store.js';
-import { renderHoje } from './ui/hoje.js';
-import { renderDisciplinas } from './ui/disciplinas.js';
-import { renderPomodoro, atualizarRelogio } from './ui/pomodoro.js';
-import { renderHistorico } from './ui/historico.js';
-import { renderAjustes, aplicarTema } from './ui/ajustes.js';
+import { renderHoje, ligarHoje } from './ui/hoje.js';
+import { renderDisciplinas, ligarDisciplinas } from './ui/disciplinas.js';
+import { renderPomodoro, ligarPomodoro } from './ui/pomodoro.js';
+import { renderHistorico, ligarHistorico } from './ui/historico.js';
+import { renderAjustes, ligarAjustes, aplicarTema } from './ui/ajustes.js';
+import { renderCronogramas, ligarCronogramas } from './ui/cronogramas.js';
 import { configurarControle, tick } from './ui/pomodoroControle.js';
-
+import { atualizarRelogio } from './ui/relogio.js';
+import { anel } from './ui/componentes.js';
 import { icone } from './ui/icones.js';
-import { renderCronogramas } from './ui/cronogramas.js';
 import { cronogramaAtivo } from './storage.js';
 
+// Cada aba: `render` desenha (quantas vezes for preciso) e `ligar` registra os eventos (uma vez).
 const ABAS = {
-  hoje: renderHoje,
-  disciplinas: renderDisciplinas,
-  pomodoro: renderPomodoro,
-  historico: renderHistorico,
-  ajustes: renderAjustes,
-  cronogramas: (raiz) => renderCronogramas(raiz, { aoEscolher: () => (location.hash = '#hoje') }),
+  hoje: { rotulo: 'Hoje', ic: 'calendario', render: renderHoje, ligar: ligarHoje },
+  disciplinas: { rotulo: 'Disciplinas', ic: 'camadas', render: renderDisciplinas, ligar: ligarDisciplinas },
+  pomodoro: { rotulo: 'Pomodoro', ic: 'timer', render: renderPomodoro, ligar: ligarPomodoro },
+  historico: { rotulo: 'Histórico', ic: 'grafico', render: renderHistorico, ligar: ligarHistorico },
+  ajustes: { rotulo: 'Ajustes', ic: 'engrenagem', render: renderAjustes, ligar: ligarAjustes },
+  cronogramas: {
+    rotulo: 'Cronogramas',
+    ic: 'pasta',
+    render: renderCronogramas,
+    ligar: (raiz) => ligarCronogramas(raiz, { aoEscolher: () => (location.hash = '#hoje') }),
+  },
 };
-const MENU = [
-  ['hoje', 'Hoje', 'calendario'],
-  ['disciplinas', 'Disciplinas', 'camadas'],
-  ['pomodoro', 'Pomodoro', 'timer'],
-  ['historico', 'Histórico', 'grafico'],
-  ['ajustes', 'Ajustes', 'engrenagem'],
-  ['cronogramas', 'Cronogramas', 'pasta'],
-];
-document.getElementById('abas').innerHTML = MENU.map(
-  ([id, rotulo, ic], i) => `<a href="#${id}" data-aba="${id}" title="${rotulo} (Ctrl+${i + 1})">${icone(ic, { tamanho: 18 })}<span>${rotulo}</span></a>`,
+const IDS = Object.keys(ABAS);
+const CHAVE_ABA = 'rotina-estudos:ultima-aba';
+const conteudo = document.getElementById('conteudo');
+const menu = document.getElementById('abas');
+
+menu.innerHTML = IDS.map(
+  (id, i) => `<a href="#${id}" data-aba="${id}" title="${ABAS[id].rotulo} (Ctrl+${i + 1})">${icone(ABAS[id].ic, { tamanho: 20 })}<span>${ABAS[id].rotulo}</span></a>`,
 ).join('');
+document.getElementById('mini-desenho').innerHTML = anel({ id: 'mini-anel', espessura: 12 });
 
 // No app desktop (Electron) o topo da página faz o papel de barra de título.
 if (window.desktop) document.documentElement.classList.add('desktop');
 
-// Atalhos Ctrl+1…6 para trocar de aba.
+// Ctrl+1…6 trocam de aba; Ctrl+, abre os Ajustes.
 document.addEventListener('keydown', (ev) => {
-  if ((ev.ctrlKey || ev.metaKey) && ev.key === ',') {
-    ev.preventDefault();
-    location.hash = '#ajustes';
-  } else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && /^[1-6]$/.test(ev.key)) {
-    ev.preventDefault();
-    location.hash = `#${MENU[Number(ev.key) - 1][0]}`;
-  }
+  if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
+  const aba = ev.key === ',' ? 'ajustes' : /^[1-6]$/.test(ev.key) ? IDS[Number(ev.key) - 1] : null;
+  if (!aba) return;
+  ev.preventDefault();
+  if (iniciado) location.hash = `#${aba}`;
 });
-
-const CHAVE_ABA = 'rotina-estudos:ultima-aba';
 
 function abaAtual() {
   const h = location.hash.slice(1);
@@ -60,45 +61,59 @@ function mostrarNomeCronograma() {
 }
 document.addEventListener('cronograma-renomeado', mostrarNomeCronograma);
 
+// ---------- telas ----------
+let montada = null; // aba que está na página
+let vista = null; // elemento dela
+
 function renderizar() {
   if (!store.estado) return;
-  mostrarNomeCronograma();
   const aba = abaAtual();
-  document.querySelectorAll('#abas a').forEach((a) => {
+  if (aba === montada) return ABAS[aba].render(vista);
+
+  vista = document.createElement('div');
+  vista.className = 'vista';
+  ABAS[aba].render(vista);
+  ABAS[aba].ligar(vista);
+  conteudo.replaceChildren(vista);
+  montada = aba;
+  window.scrollTo(0, 0);
+  mostrarNomeCronograma();
+  menu.style.setProperty('--aba', IDS.indexOf(aba));
+  for (const a of menu.children) {
     if (a.dataset.aba === aba) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
-  });
-  const raiz = document.getElementById('conteudo');
-  const rolagem = window.scrollY;
-  ABAS[aba](raiz);
-  window.scrollTo(0, rolagem);
-  atualizarRelogio();
+  }
 }
 
 // Ao entrar: pede para escolher o cronograma antes de abrir o app.
 let iniciado = false;
 document.documentElement.classList.add('escolhendo');
-renderCronogramas(document.getElementById('conteudo'), { inicial: true, aoEscolher: iniciar });
+const entrada = document.createElement('div');
+entrada.className = 'vista entrada';
+renderCronogramas(entrada, { inicial: true });
+ligarCronogramas(entrada, { inicial: true, aoEscolher: iniciar });
+conteudo.replaceChildren(entrada);
 
 function iniciar() {
-  document.documentElement.classList.remove('escolhendo');
   if (iniciado) return;
   iniciado = true;
+  document.documentElement.classList.remove('escolhendo');
   if (!location.hash && store.estado.prefs?.abrirEmHoje === false) {
     try {
       const ult = localStorage.getItem(CHAVE_ABA);
       if (ult && ult !== 'hoje' && ult !== 'cronogramas') location.hash = '#' + ult;
     } catch {}
   } else if (location.hash === '#cronogramas') location.hash = '#hoje';
-  let abaAnterior = abaAtual();
+
   window.addEventListener('hashchange', () => {
     renderizar();
-    if (abaAtual() !== abaAnterior) window.scrollTo(0, 0);
-    abaAnterior = abaAtual();
-    try { localStorage.setItem(CHAVE_ABA, abaAnterior); } catch {}
+    try {
+      localStorage.setItem(CHAVE_ABA, abaAtual());
+    } catch {}
   });
   store.ouvir(aplicarTema);
   store.ouvir(renderizar);
+  store.ouvir(atualizarRelogio);
   configurarControle({ obterAba: abaAtual, atualizarRelogio });
 
   aplicarTema();
@@ -109,12 +124,12 @@ function iniciar() {
   setInterval(tick, 250);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tick());
 
-  // Virada do dia com o app aberto: re-renderiza para mostrar o novo "hoje".
+  // A cada minuto: anda o marcador "agora" em Hoje e, na virada do dia, atualiza as outras telas.
   let diaAtual = new Date().toDateString();
   setInterval(() => {
-    if (new Date().toDateString() !== diaAtual) {
-      diaAtual = new Date().toDateString();
-      if (!['disciplinas', 'ajustes'].includes(abaAtual())) renderizar();
-    }
+    const virou = new Date().toDateString() !== diaAtual;
+    diaAtual = new Date().toDateString();
+    const aba = abaAtual();
+    if (aba === 'hoje' || (virou && !['disciplinas', 'ajustes'].includes(aba))) renderizar();
   }, 60_000);
 }
